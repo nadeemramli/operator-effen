@@ -16,6 +16,8 @@ for file in "$root"/supabase/migrations/*.sql; do
 done
 "${psql[@]}" -At -f "$root/supabase/tests/operator_access.test.sql"
 echo "rollback rehearsal"
+"${psql[@]}" -f "$root/supabase/rollback/20261209090000_operator_luminosyl_cissupetide_sachet.down.sql"
+"${psql[@]}" -At -c "select operator_private.product_factory('lum') = 'bottle' and operator_private.product_factory('cis') = 'bottle' and operator_private.product_factory('ady') = 'sachet'" | grep -qx t
 "${psql[@]}" -f "$root/supabase/rollback/20261123090000_operator_luminosyl_cissupetide.down.sql"
 "${psql[@]}" -At -c "select operator_private.product_factory('lum') is null and operator_private.product_factory('cis') is null and operator_private.product_factory('nur') = 'bottle'" | grep -qx t
 "${psql[@]}" -f "$root/supabase/rollback/20261116090000_operator_usage.down.sql"
@@ -149,4 +151,7 @@ echo "feature usage re-applies"
 echo "luminosyl and cissupetide join the bottle factory"
 "${psql[@]}" -f "$root/supabase/migrations/20261123090000_operator_luminosyl_cissupetide.sql"
 "${psql[@]}" -At -c "select operator_private.product_factory('lum') = 'bottle' and operator_private.product_factory('cis') = 'bottle' and operator_private.product_factory('ady') = 'sachet'" | grep -qx t
+echo "luminosyl and cissupetide move to the sachet factory"
+"${psql[@]}" -f "$root/supabase/migrations/20261209090000_operator_luminosyl_cissupetide_sachet.sql"
+"${psql[@]}" -At -c "select operator_private.product_factory('lum') = 'sachet' and operator_private.product_factory('cis') = 'sachet' and operator_private.product_factory('ady') = 'sachet' and operator_private.product_factory('nur') = 'bottle'" | grep -qx t
 echo "ok"
