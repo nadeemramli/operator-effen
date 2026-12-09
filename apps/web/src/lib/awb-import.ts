@@ -490,6 +490,11 @@ export function skuAliasProblem(raw: string): string | null {
 }
 const whole = (n: unknown, min = 1): n is number =>
   typeof n === "number" && Number.isSafeInteger(n) && n >= min && n <= 1000000;
+/** J&T Express as its labels and OCR spell it: "J&T", "J & T", "JNT" or "JT Express". */
+const jntPattern = /J\s*&\s*T|\bJNT\b|\bJT\s*EXPRESS\b/i;
+/** A number printed after a phone label is a contact number, never a waybill. */
+const phonePattern =
+  /(?:Phone|Tel(?:ephone|efon)?|Mobile|H\/?P|Contact)\b[^\n\d]{0,20}\+?(\d{10,15})\b/gi;
 // Ninja Van orders keyed in by hand print a "Reference" instead of an order number.
 const refPattern =
   /(?:Order\s*(?:ID|No\.?|Number)?\s*[:#]|O\/N\s*:|Ref(?:erence)?\s*(?:No\.?|Number)?\s*[:#])\s*#?\s*([A-Z0-9-]+)/gi;
@@ -508,8 +513,8 @@ export function detectReferences(raw: string, aliases?: readonly SkuAlias[]) {
     ...new Set(
       upper.match(
         // SPX also prints its number as MY + digits, with or without a trailing letter
-        // (MY263140741048F, MY2660933987983).
-        /\b(?:NVMY[A-Z0-9]{7,30}|SPXMY[A-Z0-9]{7,25}|SPXSG[A-Z0-9]{7,25}|MY\d{10,14}[A-Z]?|SG\d{9,18}[A-Z]?|MYMP[A-Z0-9]{7,25})\b/g,
+        // (MY263140741048F, MY2660933987983). J&T prints JT + digits on some waybills.
+        /\b(?:NVMY[A-Z0-9]{7,30}|SPXMY[A-Z0-9]{7,25}|SPXSG[A-Z0-9]{7,25}|MY\d{10,14}[A-Z]?|SG\d{9,18}[A-Z]?|MYMP[A-Z0-9]{7,25}|JT\d{10,16})\b/g,
       ) ?? [],
     ),
   ];
@@ -529,10 +534,13 @@ export function detectReferences(raw: string, aliases?: readonly SkuAlias[]) {
   for (const [n, c] of counts)
     if (c >= 3 && !orderRefs.includes(n) && !tracking.includes(n))
       tracking.push(n);
-  if (/J\s*&\s*T/i.test(text)) {
+  // A J&T waybill is a bare 12 to 15 digit number, the same shape as a phone number
+  // with its country code, so numbers printed as a phone are left out.
+  if (jntPattern.test(text)) {
+    const phones = [...text.matchAll(phonePattern)].map((m) => m[1]);
     const nums = upper.match(/\b\d{12,15}\b/g) ?? [];
     nums
-      .filter((n) => !orderRefs.includes(n))
+      .filter((n) => !orderRefs.includes(n) && !phones.includes(n))
       .forEach((n) => {
         if (!tracking.includes(n)) tracking.push(n);
       });
@@ -583,7 +591,7 @@ const markers: [RegExp, string][] = [
   [/LAZADA/i, "Lazada"],
   [/SHOPEE/i, "Shopee"],
   [/NINJA/i, "Ninja Van"],
-  [/J\s*&\s*T/i, "J&T"],
+  [jntPattern, "J&T"],
   [/\bLEX\b/i, "LEX"],
 ];
 /**
@@ -658,7 +666,7 @@ export function parseImport(
       ? "Ninja Van"
       : /SPX/i.test(text)
         ? "SPX"
-        : /J\s*&\s*T/i.test(text)
+        : jntPattern.test(text) || tracking.some((t) => /^JT\d+$/.test(t))
           ? "J&T"
           : /\bLEX\b|MYMP/i.test(text)
             ? "LEX"
@@ -769,10 +777,14 @@ export function parseImport(
       warnings.push(
         "Check gift contents; add any gift as a separate supported item before release",
       );
-    // A Ninja Van order keyed in by hand prints no order reference at all; its AWB is
-    // the only reference the parcel has, so it stands in (noted, not flagged).
+    // A Ninja Van or J&T order keyed in by hand prints no order reference at all; its AWB
+    // is the only reference the parcel has, so it stands in (noted, not flagged). A
+    // marketplace label always prints its order number, so a missing one stays a problem.
     const awbAsRef =
-      courier === "Ninja Van" && tracking.length === 1 && !orderRefs.length;
+      (courier === "Ninja Van" ||
+        (courier === "J&T" && detectedChannel === "Luxana")) &&
+      tracking.length === 1 &&
+      !orderRefs.length;
     if (awbAsRef) notes.push(NO_ORDER_REF_NOTE);
     const refs = tracking.length ? tracking : [""];
     for (const awb of refs) {

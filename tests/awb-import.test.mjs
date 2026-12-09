@@ -464,6 +464,37 @@ test("a Ninja Van order keyed in by hand: Reference is the order reference, or t
   assert.ok(two.every((r) => r.orderRef === ""));
 });
 
+test("a J&T label for a website order: the waybill is the AWB, a phone number is not", () => {
+  const rows = parsePages(
+    [page("J&T EXPRESS\n630012345678\n630012345678\nOrder No: LUX-9001\nSender Phone: 601160912301\nReceiver Tel: +601234567890\nProducts:\n2x Luminosyl Pakej 4 [LUM-MY-4]", 1)],
+    "Luxana",
+    "",
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].awb, "630012345678");
+  assert.equal(rows[0].courier, "J&T");
+  assert.equal(rows[0].channel, "Luxana");
+  assert.equal(rows[0].orderRef, "LUX-9001");
+  assert.deepEqual(rowProblems(rows[0]), []);
+  // The courier's other spellings and its JT-prefixed waybill read the same way.
+  const jnt = parsePages([page("JNT EXPRESS\n630012345678\nOrder No: LUX-9002\n1x Cissupetide [CIS-MY-2]", 1)], "Luxana", "");
+  assert.deepEqual([jnt[0].awb, jnt[0].courier], ["630012345678", "J&T"]);
+  const jt = parsePages([page("JT0012345678901\nOrder No: LUX-9003\n1x Cissupetide [CIS-MY-2]", 1)], "Luxana", "");
+  assert.deepEqual([jt[0].awb, jt[0].courier], ["JT0012345678901", "J&T"]);
+  assert.deepEqual(rowProblems(jt[0]), []);
+});
+
+test("a J&T website order with no printed reference: the AWB stands in; a marketplace label still needs one", () => {
+  const label = "J&T EXPRESS\n630012345678\nProducts:\n1x Cissupetide Pakej 2 [CIS-MY-2]";
+  const rows = parsePages([page(label, 1)], "Luxana", "");
+  assert.equal(rows[0].orderRef, "630012345678");
+  assert.ok(rows[0].notes.some((n) => /stands in/.test(n)));
+  assert.deepEqual(rowProblems(rows[0]), []);
+  const tiktok = parsePages([page("TikTok Shop " + label, 1)], "TikTok", "");
+  assert.equal(tiktok[0].orderRef, "");
+  assert.ok(rowProblems(tiktok[0]).includes("Order reference required"));
+});
+
 test("an SPX Singapore tracking number (SPXSG…) is read like an SPX Malaysia one", () => {
   const { rows } = parseImport(
     [
