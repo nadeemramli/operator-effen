@@ -84,6 +84,7 @@ export const packageDefaults: PackageDefault[] = [
     canonical: `SYN-${String(sku).endsWith("sg") || sku === "synovil03" ? "SG" : "MY"}-${sku === "syn01n" || sku === "syn01" || sku === "syn1nsg" ? "PK1N" : sku === "syn2nsg" ? "PK2N" : sku === "syn6nsg" ? "PK6N" : sku === "syn04" || sku === "syn06" ? "PK42" : `PK${units}`}`,
   })),
   // Luminosyl and Cissupetide (2026-11-23): the label prints the Fullkit bundle SKU itself.
+  // Sachet products: a unit is one finished box.
   ...(["lum", "cis"] as const).flatMap((product) =>
     (["MY", "SG"] as const).flatMap((market) =>
       [1, 2, 4].map((units) => ({

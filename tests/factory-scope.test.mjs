@@ -21,7 +21,7 @@ import { commandRules } from "../apps/web/src/lib/capabilities.ts";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const sql = read("../supabase/migrations/20261007090000_operator_factory_scope.sql");
 // Products added later redefine operator_private.product_factory; the newest wins.
-const factoryMap = read("../supabase/migrations/20261123090000_operator_luminosyl_cissupetide.sql");
+const factoryMap = read("../supabase/migrations/20261209090000_operator_luminosyl_cissupetide_sachet.sql");
 const route = read("../apps/web/src/app/api/draft/route.ts");
 
 const member = (role) => ({
@@ -55,11 +55,13 @@ test("the database maps products to the same factories as the app", () => {
     factoryMap.indexOf("create or replace function operator_private.product_factory"),
     factoryMap.indexOf("$$;", factoryMap.indexOf("create or replace function operator_private.product_factory")),
   );
-  const sachet = [...body.matchAll(/when p_product = '([a-z]+)' then 'sachet'/g)].map((m) => m[1]);
-  const bottle = body
-    .match(/when p_product in \(([^)]+)\) then 'bottle'/)[1]
-    .match(/'([a-z]+)'/g)
-    .map((x) => x.slice(1, -1));
+  const ids = (factory) =>
+    body
+      .match(new RegExp(`when p_product in \\(([^)]+)\\) then '${factory}'`))[1]
+      .match(/'([a-z]+)'/g)
+      .map((x) => x.slice(1, -1));
+  const sachet = ids("sachet");
+  const bottle = ids("bottle");
   assert.deepEqual(
     sachet.sort(),
     products.filter((p) => p.factory === "sachet").map((p) => p.id).sort(),
@@ -197,15 +199,18 @@ test("Nurokids is a bottle product: the bottle supervisor plans it, the sachet o
   assert.match(save(s, "sachet", "batch", input).denied ?? "", /sachet factory only/);
 });
 
-test("Luminosyl and Cissupetide are bottle products at the bottle factory", () => {
+test("Luminosyl and Cissupetide are sachet products at the sachet factory", () => {
   const s = createDraft();
   for (const [product, code] of [["lum", "LUM-1"], ["cis", "CIS-1"]]) {
-    const input = { product, code, date: "2026-11-23", target: 100 };
-    const planned = save(s, "bottle", "batch", input);
+    const input = { product, code, date: "2026-12-09", route: "sachet-v2" };
+    const planned = save(s, "sachet", "batch", input);
     assert.ok(planned.state, planned.denied);
     const batch = planned.state.batches.find((b) => b.code === code);
-    assert.equal(isSachet(batch.product), false);
-    assert.equal(batch.steps.length, s.batches.find((b) => b.product === "cav").steps.length);
-    assert.match(save(s, "sachet", "batch", input).denied ?? "", /sachet factory only/);
+    assert.equal(isSachet(batch.product), true);
+    assert.deepEqual(
+      batch.steps.map((step) => step.sachetStage),
+      s.batches.find((b) => b.product === "ady").route.stages,
+    );
+    assert.match(save(s, "bottle", "batch", input).denied ?? "", /bottle \(capsule\) factory only/);
   }
 });
