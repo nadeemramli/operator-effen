@@ -1,5 +1,14 @@
 import type { AwbImport } from "@/lib/awb-import";
-import type { Draft, Event, Issue, Order } from "@/lib/draft";
+import type {
+  ArchivedBatch,
+  Draft,
+  Event,
+  History,
+  Issue,
+  Order,
+  SortCount,
+  Trip,
+} from "@/lib/draft";
 import type { resolveAccess } from "@/lib/supabase/server";
 
 /**
@@ -270,6 +279,184 @@ export async function searchArchive(
     .limit(50);
   if (error && !missingRelation(error.code)) throw new StoreError();
   return (data ?? []).map((r) => r.doc as Order);
+}
+
+/**
+ * Record archive (20261229100000_operator_archive.sql). Finished batches (with their
+ * cartons, receipts, counts, adjustments and returns), driver trips and supervisor sort
+ * counts move from the document to `operator_archive` once they have been quiet for the
+ * window; the database fixes what moves and when, this only asks. The document's `archive`
+ * stamp says when the database last looked and how many records it holds. Until the
+ * migration is applied nothing here does anything and the document keeps every record.
+ */
+const missingFunction = (code?: string) =>
+  code === "PGRST202" || code === "42883" || missingRelation(code);
+/** Sites are not asked again for a while after the database said it has no archive. */
+const ARCHIVE_RETRY_MS = 10 * 60 * 1000;
+let archiveMissingAt = 0;
+/** Whether today's look for finished records is still to be done. */
+export const archiveDue = (doc: Draft, now = new Date()) =>
+  !legacyDocument(doc) &&
+  doc.archive?.checkedOn !== todayMyt(now) &&
+  now.getTime() - archiveMissingAt > ARCHIVE_RETRY_MS;
+/**
+ * Asks the database to archive finished records: once a day, or at once with `force` when
+ * a save does not fit. Returns how many moved; null when it could not be asked.
+ */
+export async function archiveRecords(
+  db: Db,
+  workspaceId: string,
+  force = false,
+): Promise<number | null> {
+  const { data, error } = await db.rpc("operator_archive_records", {
+    p_workspace: workspaceId,
+    p_force: force,
+  });
+  if (error) {
+    if (missingFunction(error.code)) archiveMissingAt = Date.now();
+    return null;
+  }
+  return Number(data) || 0;
+}
+/** Archived rows holding any of these record identifiers, at most 100. */
+async function archiveRows(db: Db, workspaceId: string, ids: string[]) {
+  const { data, error } = await db
+    .from("operator_archive")
+    .select("kind,id,doc")
+    .eq("workspace_id", workspaceId)
+    .overlaps("ids", [...new Set(ids)].slice(0, 100))
+    .limit(100);
+  if (error) {
+    if (missingRelation(error.code)) return [];
+    throw new StoreError();
+  }
+  return (data ?? []) as ArchiveRow[];
+}
+type ArchiveRow = { kind: "batch" | "trip" | "sortCount"; id: string; doc: unknown };
+/**
+ * Puts archived records back into the document when a command names one of them, so an
+ * archived batch can still be corrected, recounted or take a return. Returns how many
+ * archive rows went back (0 when none of the identifiers is archived).
+ */
+export async function restoreRecords(
+  db: Db,
+  workspaceId: string,
+  ids: string[],
+): Promise<number> {
+  if (!ids.length || !(await archiveRows(db, workspaceId, ids)).length) return 0;
+  const { data, error } = await db.rpc("operator_restore_records", {
+    p_workspace: workspaceId,
+    p_ids: [...new Set(ids)].slice(0, 100),
+  });
+  if (error) throw new StoreError();
+  return Number(data) || 0;
+}
+/** Puts the archived sort counts of these work dates back (a count on an old day reads them). */
+export async function restoreSortCounts(
+  db: Db,
+  workspaceId: string,
+  days: string[],
+): Promise<number> {
+  if (!days.length) return 0;
+  const { data, error } = await db
+    .from("operator_archive")
+    .select("id")
+    .eq("workspace_id", workspaceId)
+    .eq("kind", "sortCount")
+    .in("day", [...new Set(days)].slice(0, 31))
+    .limit(100);
+  if (error) {
+    if (missingRelation(error.code)) return 0;
+    throw new StoreError();
+  }
+  const ids = (data ?? []).map((r) => (r as { id: string }).id);
+  return ids.length ? restoreRecords(db, workspaceId, ids) : 0;
+}
+/** Whether an archived batch already carries this batch number (numbers are never reused). */
+export async function archivedBatchCode(
+  db: Db,
+  workspaceId: string,
+  code: string,
+): Promise<boolean> {
+  const { data, error } = await db
+    .from("operator_archive")
+    .select("ref")
+    .eq("workspace_id", workspaceId)
+    .eq("kind", "batch")
+    .ilike("ref", code.replace(/[%_*\\]/g, "_"))
+    .limit(20);
+  if (error) {
+    if (missingRelation(error.code)) return false;
+    throw new StoreError();
+  }
+  return (data ?? []).some(
+    (r) => String((r as { ref: string }).ref).toLowerCase() === code.toLowerCase(),
+  );
+}
+/** What a screen may ask the archive for. */
+export type HistoryQuery = { days: string[]; ids: string[]; q?: string };
+export const HISTORY_ROWS = 300;
+/** An archived batch as screens show it: one batch number on its cartons and receipts. */
+const bundle = (doc: unknown): ArchivedBatch => {
+  const d = doc as Partial<ArchivedBatch> & { batch: ArchivedBatch["batch"] };
+  const named = <T extends { ref: string; legacyRef?: string }>(list?: T[]) =>
+    (list ?? []).map((r) =>
+      r.ref === d.batch.code
+        ? r
+        : { ...r, legacyRef: r.legacyRef ?? r.ref, ref: d.batch.code },
+    );
+  return {
+    batch: d.batch,
+    cartons: named(d.cartons),
+    receipts: named(d.receipts),
+    adjustments: d.adjustments ?? [],
+    counts: d.counts ?? [],
+    boxing: d.boxing ?? [],
+    returns: d.returns ?? [],
+  };
+};
+/**
+ * Archived records for a screen: those of the given work dates, those holding one of the
+ * given record identifiers, and batches or trips whose number or driver contains `q`.
+ */
+export async function loadHistory(
+  db: Db,
+  workspaceId: string,
+  query: HistoryQuery,
+): Promise<History> {
+  const from = () =>
+    db.from("operator_archive").select("kind,id,doc").eq("workspace_id", workspaceId);
+  const days = [...new Set(query.days)].slice(0, 31),
+    ids = [...new Set(query.ids)].slice(0, 100);
+  const results = await Promise.all([
+    days.length
+      ? from().in("day", days).order("day", { ascending: false }).limit(HISTORY_ROWS)
+      : null,
+    ids.length ? from().overlaps("ids", ids).limit(100) : null,
+    query.q
+      ? from()
+          .ilike("ref", `%${query.q.replace(/[%_\\]/g, "")}%`)
+          .order("day", { ascending: false })
+          .limit(50)
+      : null,
+  ]);
+  const history: History = { batches: [], trips: [], sortCounts: [] };
+  const seen = new Set<string>();
+  for (const result of results) {
+    if (!result) continue;
+    if (result.error) {
+      if (missingRelation(result.error.code)) return history;
+      throw new StoreError();
+    }
+    for (const row of (result.data ?? []) as ArchiveRow[]) {
+      if (seen.has(row.kind + ":" + row.id)) continue;
+      seen.add(row.kind + ":" + row.id);
+      if (row.kind === "batch") history.batches.push(bundle(row.doc));
+      else if (row.kind === "trip") history.trips.push(row.doc as Trip);
+      else history.sortCounts.push(row.doc as SortCount);
+    }
+  }
+  return history;
 }
 
 /**

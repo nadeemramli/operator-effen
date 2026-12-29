@@ -4,6 +4,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -44,6 +45,7 @@ import { SachetProductionRecords, StageRecords, when } from "./sachet-records";
 import { OrderWorkspace, PackerPackageSummary } from "./order-workspace";
 import { AwbIntake } from "./awb-intake";
 import { DriverTrips } from "./driver-trips";
+import { RecordStorage, StorageNotice, type Capacity } from "./record-storage";
 import { PackerProfiles, PackerUnlock } from "./packer-station";
 import { TeamProfiles } from "./team-profiles";
 import { channels } from "@/lib/awb-import";
@@ -128,9 +130,15 @@ import {
   today,
   tr,
   variance,
+  ARCHIVE_MIN_DAYS,
+  archiveHolds,
+  emptyHistory,
+  mergeHistory,
+  withHistory,
   type Batch,
   type Carton,
   type Draft,
+  type History,
   type Event as AuditEvent,
   type Lang,
   type Order,
@@ -306,7 +314,15 @@ export function DraftApp() {
     params = useSearchParams();
   const [lang, setLang] = useState<Lang>("en"),
     [role, setRole] = useState<Role>("management"),
-    [state, setState] = useState<Draft | null>(null),
+    // `live` is the site's records in use; `state`, which every screen reads, adds the
+    // older (archived) records the open screen asked for.
+    [live, setState] = useState<Draft | null>(null),
+    [older, setOlder] = useState<{ site: string; records: History }>({
+      site: "",
+      records: emptyHistory(),
+    }),
+    [look, setLook] = useState({ day: "", q: "" }),
+    [capacity, setCapacity] = useState<Capacity | null>(null),
     [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -404,11 +420,13 @@ export function DraftApp() {
         // Another site may have been chosen meanwhile; only refresh the one on screen.
         if (workspace && data.actor?.workspaceId !== workspace) return;
         setState(data.state);
+        setCapacity(data.capacity ?? null);
         setRevision(data.revision);
         revisionRef.current = data.revision;
         return;
       }
       setState(data.state);
+      setCapacity(data.capacity ?? null);
       setRevision(data.revision);
       revisionRef.current = data.revision;
       setActor(data.actor ?? null);
@@ -454,6 +472,91 @@ export function DraftApp() {
   const idle = !form && !busy && !reset;
   const workspaceId = actor?.workspaceId;
   const ready = !!actor;
+  const state = useMemo(
+    () =>
+      live && older.site === (workspaceId ?? "") ? withHistory(live, older.records) : live,
+    [live, older, workspaceId],
+  );
+  // Older records the open screen needs: finished batches, driver trips and supervisor
+  // sort counts leave the site's document after 30 days without activity
+  // (20261229100000_operator_archive.sql). They are fetched when a screen shows an old work
+  // date, searches a batch number, or opens a record the document no longer holds.
+  const batchParam = params.get("batch"),
+    dateParam = params.get("date");
+  const olderWanted = useMemo(() => {
+    if (!live || !archiveHolds(live)) return "";
+    const from = new Date(today() + "T00:00:00Z");
+    from.setUTCDate(from.getUTCDate() - ARCHIVE_MIN_DAYS);
+    const cutoff = from.toISOString().slice(0, 10);
+    const days = [
+      ...new Set(
+        [dateParam, orderDate, packingDate, look.day].filter(
+          (d): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d < cutoff,
+        ),
+      ),
+    ].sort();
+    const cartons = new Set(live.cartons.map((c) => c.id));
+    const known = (id: string) =>
+      cartons.has(id) ||
+      live.batches.some((b) => b.id === id) ||
+      live.orders.some((o) => o.id === id);
+    const ids = [
+      ...new Set([
+        ...[trace, batchParam].filter((id): id is string => !!id && !known(id)),
+        // Stock issued from a carton that has since been archived (an old order's trace).
+        ...live.issues
+          .filter((i) => !i.id.startsWith("total:") && !cartons.has(i.cartonId))
+          .map((i) => i.cartonId),
+      ]),
+    ]
+      .sort()
+      .slice(0, 50);
+    const text = (view === "trace" ? query : view === "production" ? look.q : "").trim();
+    const q = text.length >= 3 && text.length <= 40 ? text : "";
+    if (!days.length && !ids.length && !q) return "";
+    const search = new URLSearchParams({ history: "1" });
+    if (days.length) search.set("days", days.join(","));
+    if (ids.length) search.set("ids", ids.join(","));
+    if (q) search.set("q", q);
+    // Asked again when the archive changes (a record was archived or put back).
+    return (
+      search.toString() +
+      "#" +
+      [live.archive?.batches, live.archive?.trips, live.archive?.sortCounts].join("/")
+    );
+  }, [live, dateParam, batchParam, orderDate, packingDate, look, trace, query, view]);
+  const olderFetched = useRef(new Set<string>());
+  useEffect(() => {
+    if (!workspaceId || !olderWanted) return;
+    const key = workspaceId + "|" + olderWanted;
+    if (olderFetched.current.has(key)) return;
+    const timer = setTimeout(() => {
+      olderFetched.current.add(key);
+      void fetch(
+        "/api/draft?workspace=" +
+          encodeURIComponent(workspaceId) +
+          "&" +
+          olderWanted.split("#")[0],
+        { cache: "no-store" },
+      )
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error("history"))))
+        .then((data: { history?: History }) =>
+          // The newest copy of a record stands.
+          setOlder((held) => ({
+            site: workspaceId,
+            records: mergeHistory(
+              data.history ?? emptyHistory(),
+              held.site === workspaceId ? held.records : emptyHistory(),
+            ),
+          })),
+        )
+        .catch(() => {
+          // Older records are an addition to the screen; the next change asks again.
+          olderFetched.current.delete(key);
+        });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [workspaceId, olderWanted]);
   // A new work date on screen loads its orders; saves merge into the orders on screen.
   const loadedDates = useRef(viewDates);
   const stateRef = useRef(state);
@@ -663,6 +766,7 @@ export function DraftApp() {
           }
         : data.state;
       setState(next);
+      if (data.capacity) setCapacity(data.capacity);
       setRevision(data.revision);
       revisionRef.current = data.revision;
       if (!keepForm) setForm(null);
@@ -1947,6 +2051,8 @@ export function DraftApp() {
           number={number}
           closeDay={closeDay}
           factoryScope={member ? actor?.factory : undefined}
+          onSearch={(q) => setLook((held) => ({ ...held, q }))}
+          olderRecords={!!live && archiveHolds(live)}
         />
       );
     if (view === "warehouse")
@@ -2777,6 +2883,7 @@ export function DraftApp() {
           member={member}
           workspace={member ? actor?.workspaceId : undefined}
           show={show}
+          onDate={(day) => setLook((held) => ({ ...held, day }))}
         />
       );
     if (view === "trace")
@@ -2886,8 +2993,8 @@ export function DraftApp() {
           <Panel
             title={t("People & assignments", "Pasukan & tugasan")}
             detail={t(
-              "Recorded work only. Counts show assignments, not an individual performance ranking.",
-              "Kerja direkodkan sahaja. Kiraan menunjukkan tugasan, bukan kedudukan prestasi individu.",
+              "Recorded work only, over the records in use and the orders on screen. Counts show assignments, not an individual performance ranking.",
+              "Kerja direkodkan sahaja, bagi rekod yang sedang digunakan dan pesanan pada skrin. Kiraan menunjukkan tugasan, bukan kedudukan prestasi individu.",
             )}
           >
             <div className="table-scroll">
@@ -2936,6 +3043,7 @@ export function DraftApp() {
               </table>
             </div>
           </Panel>
+          {live && <RecordStorage state={live} capacity={capacity} lang={lang} />}
           {member && actor?.workspaceId && !viewingAs && (
             <UsageReport
               lang={lang}
@@ -3415,6 +3523,11 @@ export function DraftApp() {
               </Button>
             }
           />
+          <StorageNotice
+            capacity={capacity}
+            lang={lang}
+            early={can("members.manage") || role === "management" || role === "admin"}
+          />
           {pendingSave && !busy && (
             <div className="form-error mb-5" role="status">
               {pendingSave.userId &&
@@ -3680,8 +3793,8 @@ export function DraftApp() {
                             {i.qty}{" "}
                             {units(
                               lang,
-                              state.cartons.find((c) => c.id === i.cartonId)!
-                                .unit,
+                              state.cartons.find((c) => c.id === i.cartonId)?.unit ??
+                                "bottle",
                             )}{" "}
                             · {i.pic}
                           </small>

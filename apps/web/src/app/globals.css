@@ -3449,3 +3449,33 @@ td.num .count-history {
 .usage-unused td {
   color: var(--muted-foreground);
 }
+
+/* Reports → Record storage (record-storage.tsx). */
+.storage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 23px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.storage-bar {
+  flex: 1 1 180px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--muted);
+  overflow: hidden;
+}
+.storage-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: currentColor;
+}
+.storage-archive {
+  padding: 14px 23px 18px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.8;
+}

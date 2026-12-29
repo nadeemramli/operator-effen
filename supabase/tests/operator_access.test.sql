@@ -1543,4 +1543,230 @@ do $$ begin
 end $$;
 rollback;
 
+-- 16. Record archive (20261229100000). Finished batches with no stock left, driver trips and
+--     supervisor sort counts leave the document once quiet for the window; open stock,
+--     receipts awaiting their count, unsent output and recent activity stay. Only an active
+--     member can ask, the rules are fixed, the move is recorded, and a restore puts a
+--     batch back whole.
+create function pg_temp.old_batch(p_id text, p_extra jsonb default '{}') returns jsonb language sql as $$
+  select jsonb_build_object('id', p_id, 'code', upper(p_id), 'product', 'ady', 'date', '2000-01-01',
+    'target', 0, 'actual', 0, 'sent', 0, 'steps', jsonb_build_array(jsonb_build_object(
+      'sachetStage', 'mixing', 'pic', 'P', 'done', true, 'end', '2000-01-01T03:00:00.000Z'))) || p_extra $$;
+create function pg_temp.old_carton(p_id text, p_batch text, p_qty integer) returns jsonb language sql as $$
+  select jsonb_build_object('id', p_id, 'ref', upper(p_batch), 'batchId', p_batch, 'product', 'ady',
+    'unit', 'box', 'qty', p_qty, 'rack', 'R1', 'pic', 'P', 'at', '2000-01-02T03:00:00.000Z') $$;
+select to_char((now() at time zone 'Asia/Kuala_Lumpur')::date, 'YYYY-MM-DD') as "TODAY" \gset
+select to_char((now() at time zone 'Asia/Kuala_Lumpur')::date - 10, 'YYYY-MM-DD') as "DAY10" \gset
+update public.operator_workspaces set state = jsonb_build_object(
+  'version', 1, 'orders', '[]'::jsonb, 'issues', '[]'::jsonb, 'events', '[]'::jsonb,
+  'notes', '[]'::jsonb, 'closedDays', '[]'::jsonb, 'boxing', '[]'::jsonb,
+  'batches', jsonb_build_array(
+    pg_temp.old_batch('ar-recent'),                       -- emptied, but only just
+    pg_temp.old_batch('ar-10d', jsonb_build_object('date', :'DAY10', 'steps', '[]'::jsonb)),
+    pg_temp.old_batch('ar-done'),                         -- stocked in, all gone, long quiet
+    pg_temp.old_batch('ar-stock'),                        -- a carton still holds stock
+    pg_temp.old_batch('ar-wait'),                         -- a receipt awaits its box count
+    pg_temp.old_batch('ar-cancel', '{"cancelled": {"at": "2000-01-03T03:00:00.000Z", "reason": "x"}}'),
+    pg_temp.old_batch('ar-bottle', '{"product": "cav", "actual": 5, "sent": 3}')),  -- 2 made, not sent
+  'cartons', jsonb_build_array(
+    pg_temp.old_carton('ar-c-recent', 'ar-recent', 3),
+    pg_temp.old_carton('ar-c-10d', 'ar-10d', 4) || jsonb_build_object('at', :'DAY10' || 'T03:00:00.000Z'),
+    pg_temp.old_carton('ar-c1', 'ar-done', 10),
+    pg_temp.old_carton('ar-c2', 'ar-stock', 5),
+    pg_temp.old_carton('ar-c3', 'ar-bottle', 3)),
+  'adypocideReceipts', jsonb_build_array(
+    '{"id": "ar-r1", "ref": "AR-DONE", "batchId": "ar-done", "pic": "P", "at": "2000-01-02T02:00:00.000Z",
+      "stockedAt": "2000-01-02T03:00:00.000Z", "stockCartonId": "ar-c1"}'::jsonb,
+    '{"id": "ar-r2", "ref": "AR-WAIT", "batchId": "ar-wait", "pic": "P", "at": "2000-01-02T02:00:00.000Z"}'::jsonb),
+  'adjustments', jsonb_build_array(
+    jsonb_build_object('id', 'ar-a-recent', 'cartonId', 'ar-c-recent', 'delta', -3, 'reason', 'r',
+      'at', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS".000Z"')),
+    jsonb_build_object('id', 'ar-a-10d', 'cartonId', 'ar-c-10d', 'delta', -4, 'reason', 'r',
+      'at', :'DAY10' || 'T04:00:00.000Z'),
+    '{"id": "ar-a1", "cartonId": "ar-c1", "delta": -6, "reason": "r", "at": "2000-01-04T03:00:00.000Z"}'::jsonb,
+    '{"id": "ar-a3", "cartonId": "ar-c3", "delta": -3, "reason": "r", "at": "2000-01-04T03:00:00.000Z"}'::jsonb),
+  'counts', jsonb_build_array(
+    '{"id": "ar-k1", "cartonId": "ar-c1", "book": 10, "actual": 10, "pic": "P", "at": "2000-01-03T03:00:00.000Z", "adjusted": false}'::jsonb),
+  'returns', jsonb_build_array(
+    '{"id": "ar-ret1", "cartonId": "ar-c1", "qty": 2, "reason": "r", "pic": "P", "at": "2000-01-05T03:00:00.000Z"}'::jsonb),
+  'trips', jsonb_build_array(
+    jsonb_build_object('id', 'ar-t-new', 'date', :'TODAY', 'driver', 'D', 'assistant', '', 'pickupAt', 't', 'recordedAt', 't'),
+    '{"id": "ar-t-old", "date": "2000-01-01", "driver": "Driver Old", "assistant": "", "pickupAt": "t", "recordedAt": "t"}'::jsonb),
+  'sortCounts', jsonb_build_array(
+    jsonb_build_object('id', 'ar-s-new', 'date', :'TODAY', 'product', 'ady', 'expected', 1, 'counted', 1,
+      'fingerprint', 'sha256:x', 'pic', 'P', 'note', '', 'at', 't'),
+    '{"id": "ar-s-old", "date": "2000-01-01", "product": "ady", "expected": 1, "counted": 1,
+      "fingerprint": "sha256:x", "pic": "P", "note": "", "at": "2000-01-01T03:00:00.000Z"}'::jsonb))
+where site_id = 'site-b';
+-- Six of ar-c1's ten boxes left as stock issues (their own table); with the adjustment and
+-- the return its balance is 10 - 6 - 6 + 2 = 0.
+insert into public.operator_issues (workspace_id, id, carton_id, order_id, qty, issue_day, body, recorded_at)
+values ('10000000-0000-4000-8000-00000000000b', 'ar-i1', 'ar-c1', 'ar-o1', 6, '2000-01-03',
+  '{"id": "ar-i1", "cartonId": "ar-c1", "orderId": "ar-o1", "qty": 6, "pic": "P", "at": "2000-01-03T04:00:00.000Z"}',
+  '2000-01-03T04:00:00Z');
+select revision as "B_REV" from public.operator_workspaces where site_id = 'site-b' \gset
+\set SVB '''00000000-0000-4000-8000-000000000003'''
+begin;
+select pg_temp.as_user('00000000-0000-4000-8000-000000000011');
+select pg_temp.expect_denied($q$select public.operator_archive_records('10000000-0000-4000-8000-00000000000b')$q$, 'a non-member archives records');
+select pg_temp.expect_denied($q$select public.operator_restore_records('10000000-0000-4000-8000-00000000000b', array['ar-c1'])$q$, 'a non-member restores records');
+rollback;
+begin;
+select pg_temp.as_user(:SV);
+select pg_temp.expect_denied($q$select public.operator_archive_records('10000000-0000-4000-8000-00000000000b')$q$, 'a member of another site archives records');
+rollback;
+begin;
+select pg_temp.as_user(:SVB);
+do $$
+declare n integer;
+begin
+  n := public.operator_archive_records('10000000-0000-4000-8000-00000000000b');
+  if n <> 4 then raise exception 'FAIL: expected 4 records archived, got %', n; end if;
+  n := public.operator_archive_records('10000000-0000-4000-8000-00000000000b');
+  if n <> 0 then raise exception 'FAIL: a second run on the same day archived %', n; end if;
+  n := public.operator_archive_records('10000000-0000-4000-8000-00000000000b', true);
+  if n <> 0 then raise exception 'FAIL: a forced run found % more records', n; end if;
+end $$;
+commit;
+select pg_temp.expect((select jsonb_build_object('ok', revision = :B_REV + 1) from public.operator_workspaces
+  where site_id = 'site-b'), 'ok', 'archiving bumps the revision once');
+do $$
+declare s jsonb := pg_temp.state('10000000-0000-4000-8000-00000000000b');
+begin
+  if (select jsonb_agg(b ->> 'id' order by b ->> 'id') from jsonb_array_elements(s -> 'batches') b)
+      <> '["ar-10d", "ar-bottle", "ar-recent", "ar-stock", "ar-wait"]'::jsonb then
+    raise exception 'FAIL: batches left in the document: %', (select jsonb_agg(b ->> 'id') from jsonb_array_elements(s -> 'batches') b); end if;
+  if s -> 'cartons' @> '[{"id": "ar-c1"}]' or s -> 'adypocideReceipts' @> '[{"id": "ar-r1"}]'
+     or s -> 'adjustments' @> '[{"id": "ar-a1"}]' or s -> 'counts' @> '[{"id": "ar-k1"}]'
+     or s -> 'returns' @> '[{"id": "ar-ret1"}]' then
+    raise exception 'FAIL: records of an archived batch stayed in the document'; end if;
+  if not (s -> 'cartons' @> '[{"id": "ar-c2"}, {"id": "ar-c3"}, {"id": "ar-c-recent"}, {"id": "ar-c-10d"}]'
+      and s -> 'adypocideReceipts' @> '[{"id": "ar-r2"}]' and s -> 'adjustments' @> '[{"id": "ar-a3"}]') then
+    raise exception 'FAIL: records of a batch still in use left the document'; end if;
+  if (select jsonb_agg(t ->> 'id') from jsonb_array_elements(s -> 'trips') t) <> '["ar-t-new"]'::jsonb
+     or (select jsonb_agg(c ->> 'id') from jsonb_array_elements(s -> 'sortCounts') c) <> '["ar-s-new"]'::jsonb then
+    raise exception 'FAIL: old trips or sort counts stayed, or recent ones left'; end if;
+  if s -> 'archive' <> jsonb_build_object('checkedOn',
+      to_char((now() at time zone 'Asia/Kuala_Lumpur')::date, 'YYYY-MM-DD'), 'batches', 2, 'trips', 1, 'sortCounts', 1) then
+    raise exception 'FAIL: archive stamp %', s -> 'archive'; end if;
+  if not exists (select 1 from public.operator_archive where kind = 'batch' and id = 'ar-done' and ref = 'AR-DONE'
+      and day = '2000-01-01' and ids @> array['ar-done', 'ar-c1', 'ar-r1', 'ar-k1']
+      and doc -> 'batch' ->> 'code' = 'AR-DONE' and doc -> 'cartons' @> '[{"id": "ar-c1"}]'
+      and doc -> 'receipts' @> '[{"id": "ar-r1"}]' and doc -> 'adjustments' @> '[{"id": "ar-a1"}]'
+      and doc -> 'counts' @> '[{"id": "ar-k1"}]' and doc -> 'returns' @> '[{"id": "ar-ret1"}]') then
+    raise exception 'FAIL: the archived batch is not whole'; end if;
+  if not exists (select 1 from public.operator_archive where kind = 'batch' and id = 'ar-cancel')
+     or not exists (select 1 from public.operator_archive where kind = 'trip' and id = 'ar-t-old' and ref = 'Driver Old')
+     or not exists (select 1 from public.operator_archive where kind = 'sortCount' and id = 'ar-s-old') then
+    raise exception 'FAIL: the cancelled batch, old trip or old sort count is not archived'; end if;
+  if not exists (select 1 from public.operator_events where workspace_id = '10000000-0000-4000-8000-00000000000b'
+      and body ->> 'action' = 'Records archived'
+      and body -> 'recorder' ->> 'userId' = '00000000-0000-4000-8000-000000000003') then
+    raise exception 'FAIL: the archive move has no attributed audit entry'; end if;
+end $$;
+-- Archive rows are read by the site's members only and written by nobody directly.
+begin;
+select pg_temp.as_user('00000000-0000-4000-8000-000000000011');
+do $$ begin
+  if exists (select 1 from public.operator_archive) then
+    raise exception 'FAIL: a non-member reads archived records'; end if;
+end $$;
+select pg_temp.expect_denied($q$insert into public.operator_archive (workspace_id, kind, id, doc)
+  values ('10000000-0000-4000-8000-00000000000b', 'batch', 'forged', '{}')$q$, 'writing the archive directly');
+rollback;
+begin;
+select pg_temp.as_user(:SV);
+do $$ begin
+  if exists (select 1 from public.operator_archive) then
+    raise exception 'FAIL: a member of another site reads archived records'; end if;
+end $$;
+rollback;
+begin;
+select pg_temp.as_user(:SVB);
+select pg_temp.expect_denied($q$delete from public.operator_archive$q$, 'a member deleting archived records');
+do $$ begin
+  if (select count(*) from public.operator_archive) <> 4 then
+    raise exception 'FAIL: a member of the site does not read its archived records'; end if;
+end $$;
+rollback;
+-- A restore by any identifier inside puts the whole batch back as it was.
+begin;
+select pg_temp.as_user(:SVB);
+do $$
+declare n integer;
+begin
+  n := public.operator_restore_records('10000000-0000-4000-8000-00000000000b', array['ar-c1', 'unknown']);
+  if n <> 1 then raise exception 'FAIL: expected one archive row restored, got %', n; end if;
+  n := public.operator_restore_records('10000000-0000-4000-8000-00000000000b', array['ar-c1']);
+  if n <> 0 then raise exception 'FAIL: a second restore put % rows back', n; end if;
+end $$;
+commit;
+do $$
+declare
+  s jsonb := pg_temp.state('10000000-0000-4000-8000-00000000000b');
+  k text;
+begin
+  if exists (select 1 from public.operator_archive where id = 'ar-done')
+     or s -> 'archive' ->> 'batches' <> '1' then
+    raise exception 'FAIL: the restored batch is still archived (%).', s -> 'archive'; end if;
+  if not (s -> 'batches' @> '[{"id": "ar-done", "code": "AR-DONE"}]' and s -> 'cartons' @> '[{"id": "ar-c1", "qty": 10}]'
+      and s -> 'adypocideReceipts' @> '[{"id": "ar-r1"}]' and s -> 'adjustments' @> '[{"id": "ar-a1", "delta": -6}]'
+      and s -> 'counts' @> '[{"id": "ar-k1"}]' and s -> 'returns' @> '[{"id": "ar-ret1", "qty": 2}]') then
+    raise exception 'FAIL: the restored batch is not whole'; end if;
+  foreach k in array array['batches', 'cartons', 'adypocideReceipts', 'adjustments', 'counts', 'returns'] loop
+    if (select count(*) from jsonb_array_elements(s -> k)) <> (select count(distinct e ->> 'id') from jsonb_array_elements(s -> k) e) then
+      raise exception 'FAIL: % holds a record twice after the restore', k; end if;
+  end loop;
+  if not exists (select 1 from public.operator_events where workspace_id = '10000000-0000-4000-8000-00000000000b'
+      and body ->> 'action' = 'Records restored from the archive' and body ->> 'detail' like '%AR-DONE%') then
+    raise exception 'FAIL: the restore has no audit entry'; end if;
+end $$;
+-- The site's signed commits carry the stamp through; a command cannot rewrite it.
+select pg_temp.expect(pg_temp.commit_as(:SVB, :B, 'batch',
+  jsonb_set(pg_temp.state(:B), '{events}', jsonb_build_array(pg_temp.ev('ar-e1', '00000000-0000-4000-8000-000000000003')))
+    || '{"archive": {"checkedOn": "2000-01-01"}}'), '42501', 'a command rewriting the archive stamp');
+-- Forced (a save did not fit): the same rules, at once; the batch that was put back and is
+-- still long quiet goes again. A document above 1,500,000 bytes shortens the window to 14
+-- and then 7 days, so the batch quiet for 10 days goes too; the one emptied today stays.
+begin;
+select pg_temp.as_user(:SVB);
+do $$
+declare n integer;
+begin
+  n := public.operator_archive_records('10000000-0000-4000-8000-00000000000b', true);
+  if n <> 1 then raise exception 'FAIL: a forced run archived % records, expected the restored batch', n; end if;
+end $$;
+commit;
+update public.operator_workspaces set state = state || jsonb_build_object('pad', repeat('x', 1600000))
+where site_id = 'site-b';
+begin;
+select pg_temp.as_user(:SVB);
+do $$
+declare n integer;
+begin
+  n := public.operator_archive_records('10000000-0000-4000-8000-00000000000b', true);
+  if n <> 1 then raise exception 'FAIL: the shorter window archived % records, expected one', n; end if;
+end $$;
+commit;
+update public.operator_workspaces set state = state - 'pad' where site_id = 'site-b';
+do $$
+declare s jsonb := pg_temp.state('10000000-0000-4000-8000-00000000000b');
+begin
+  if (select jsonb_agg(b ->> 'id' order by b ->> 'id') from jsonb_array_elements(s -> 'batches') b)
+      <> '["ar-bottle", "ar-recent", "ar-stock", "ar-wait"]'::jsonb then
+    raise exception 'FAIL: batches left after the shorter window: %', (select jsonb_agg(b ->> 'id') from jsonb_array_elements(s -> 'batches') b); end if;
+  if not exists (select 1 from public.operator_archive where id = 'ar-10d' and ids @> array['ar-c-10d'])
+     or s -> 'archive' ->> 'batches' <> '3' then
+    raise exception 'FAIL: the batch quiet for 10 days is not archived under the shorter window'; end if;
+  if (select body ->> 'detail' from public.operator_events where workspace_id = '10000000-0000-4000-8000-00000000000b'
+      and body ->> 'action' = 'Records archived' order by seq desc limit 1) not like '%for 7 days%' then
+    raise exception 'FAIL: the audit entry does not name the window used'; end if;
+end $$;
+-- Site A was never asked: its document and records are untouched.
+do $$ begin
+  if exists (select 1 from public.operator_archive where workspace_id = '10000000-0000-4000-8000-00000000000a')
+     or pg_temp.state() ? 'archive' then
+    raise exception 'FAIL: archiving one site touched another'; end if;
+end $$;
+
 select 'operator access tests passed' as result;

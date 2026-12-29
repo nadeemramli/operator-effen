@@ -16,6 +16,10 @@ for file in "$root"/supabase/migrations/*.sql; do
 done
 "${psql[@]}" -At -f "$root/supabase/tests/operator_access.test.sql"
 echo "rollback rehearsal"
+"${psql[@]}" -f "$root/supabase/rollback/20261229100000_operator_archive.down.sql"
+"${psql[@]}" -At -c "select to_regclass('public.operator_archive') is null and to_regprocedure('public.operator_archive_records(uuid, boolean)') is null and to_regprocedure('operator_private.archive_pass(uuid, integer)') is null" | grep -qx t
+"${psql[@]}" -At -c "select not (state ? 'archive') and state -> 'batches' @> '[{\"id\": \"ar-done\"}, {\"id\": \"ar-10d\"}, {\"id\": \"ar-cancel\"}]' and state -> 'cartons' @> '[{\"id\": \"ar-c1\"}]' and state -> 'trips' @> '[{\"id\": \"ar-t-old\"}]' and state -> 'sortCounts' @> '[{\"id\": \"ar-s-old\"}]' and jsonb_array_length(state -> 'batches') = 7 from public.operator_workspaces where site_id = 'site-b'" | grep -qx t
+"${psql[@]}" -f "$root/supabase/rollback/20261229090000_operator_sort_count_digest.down.sql" >/dev/null
 "${psql[@]}" -f "$root/supabase/rollback/20261209090000_operator_luminosyl_cissupetide_sachet.down.sql"
 "${psql[@]}" -At -c "select operator_private.product_factory('lum') = 'bottle' and operator_private.product_factory('cis') = 'bottle' and operator_private.product_factory('ady') = 'sachet'" | grep -qx t
 "${psql[@]}" -f "$root/supabase/rollback/20261123090000_operator_luminosyl_cissupetide.down.sql"
@@ -154,4 +158,10 @@ echo "luminosyl and cissupetide join the bottle factory"
 echo "luminosyl and cissupetide move to the sachet factory"
 "${psql[@]}" -f "$root/supabase/migrations/20261209090000_operator_luminosyl_cissupetide_sachet.sql"
 "${psql[@]}" -At -c "select operator_private.product_factory('lum') = 'sachet' and operator_private.product_factory('cis') = 'sachet' and operator_private.product_factory('ady') = 'sachet' and operator_private.product_factory('nur') = 'bottle'" | grep -qx t
+echo "sort counts keep a digest; finished records get their archive"
+"${psql[@]}" -c "update public.operator_workspaces set state = jsonb_set(state, '{sortCounts}', '[{\"id\": \"sx1\", \"date\": \"2026-10-15\", \"fingerprint\": \"[[\\\"o1\\\",2]]\"}, {\"id\": \"sx2\", \"date\": \"2026-10-15\", \"fingerprint\": \"sha256:kept\"}]') where site_id = 'site-x'"
+"${psql[@]}" -f "$root/supabase/migrations/20261229090000_operator_sort_count_digest.sql"
+"${psql[@]}" -At -c "select string_agg(c ->> 'fingerprint', ',' order by c ->> 'id') from public.operator_workspaces w, jsonb_array_elements(w.state -> 'sortCounts') c where w.site_id = 'site-x'" | grep -qx 'sha256:293dfe358111f7a1a9261ae7bd9e21fa878c3e8a5825b97a7e355f3c9531f665,sha256:kept'
+"${psql[@]}" -f "$root/supabase/migrations/20261229100000_operator_archive.sql"
+"${psql[@]}" -At -c "select has_function_privilege('authenticated', 'public.operator_archive_records(uuid, boolean)', 'execute') and has_function_privilege('authenticated', 'public.operator_restore_records(uuid, text[])', 'execute') and not has_function_privilege('anon', 'public.operator_archive_records(uuid, boolean)', 'execute') and not has_table_privilege('authenticated', 'public.operator_archive', 'insert') and not has_function_privilege('authenticated', 'operator_private.archive_pass(uuid, integer)', 'execute')" | grep -qx t
 echo "ok"
