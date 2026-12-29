@@ -36,6 +36,9 @@ delete from public.operator_orders;
 delete from public.operator_orders_archive;
 -- Stock issues kept in their own table since 20261018090000_operator_issues.sql.
 delete from public.operator_issues;
+-- Finished batches, driver trips and sort counts archived since
+-- 20261229100000_operator_archive.sql (skip this line before that).
+delete from public.operator_archive;
 
 -- Reset each site to the empty workspace shape. Revision keeps increasing so any open
 -- browser tab with the old revision is rejected as stale and reloads.

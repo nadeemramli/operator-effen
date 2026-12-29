@@ -42,7 +42,10 @@ export function DriverTrips({
   member,
   workspace,
   show,
+  onDate,
 }: {
+  /** Tells the app which day is listed, so it can load that day's older trips. */
+  onDate?: (date: string) => void;
   state: Draft;
   lang: Lang;
   canLog: boolean;
@@ -222,10 +225,20 @@ export function DriverTrips({
             type="date"
             className="w-auto"
             value={date}
-            onChange={(event) => setDate(event.target.value)}
+            onChange={(event) => {
+              setDate(event.target.value);
+              onDate?.(event.target.value);
+            }}
           />
           {date && (
-            <Button variant="ghost" size="sm" onClick={() => setDate("")}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setDate("");
+                onDate?.("");
+              }}
+            >
               {t("All dates", "Semua tarikh")}
             </Button>
           )}

@@ -70,7 +70,7 @@ The committed `supabase/config.toml` is generated local CLI configuration, with 
 
 ### Clearing keyed-in records
 
-`supabase/maintenance/purge-operational-data.sql` empties every site workspace (batches, cartons, AWBs and imports, trips, counts, receipts, events, closed days) and its commit log while keeping user accounts, memberships, roles, staff PINs, and the staff profile and machine configuration. Run it in the hosted project's SQL editor after confirming the selected project; it cannot be undone without a backup. Uploaded PDFs and trip photos stay in their storage buckets until those are emptied from the dashboard. The preview sandbox rows are a separate, commented-out step.
+`supabase/maintenance/purge-operational-data.sql` empties every site workspace (batches, cartons, AWBs and imports, trips, counts, receipts, events, closed days, older records) and its commit log while keeping user accounts, memberships, roles, staff PINs, and the staff profile and machine configuration. Run it in the hosted project's SQL editor after confirming the selected project; it cannot be undone without a backup. Uploaded PDFs and trip photos stay in their storage buckets until those are emptied from the dashboard. The preview sandbox rows are a separate, commented-out step.
 
 ## Hosting
 
@@ -398,6 +398,24 @@ visible again and every minute while no form is open. Errors appear next to the 
 caused them, in a high-contrast box, and page-level errors also appear at the bottom of the
 screen.
 
+### Record storage and older records (29 December 2026)
+
+A site's records in use are one document, and a save is refused when it would pass 3.6 MB
+("This site's records are full"). There are no per-list ceilings any more. Finished records
+leave the document on their own: a batch with no stock left on any rack (with its cartons,
+receipts, counts, adjustments and returns), driver trips and supervisor sort counts move to
+**older records** after 30 days without activity, sooner (14, then 7 days) while the
+document is above 1.5 MB. A batch with stock on a rack never moves; issue or recount
+leftover stock to zero to let it go.
+
+Older records stay readable: a screen showing an old work date, a batch-number search of at
+least three characters (Production → Previous batches, Trace) or a link to an old batch
+loads them. Recording against one (a late return, a recount, a correction) puts the whole
+batch back in use automatically; its batch number stays taken either way. **Reports →
+Record storage** shows how full the site is, what fills it and how many records are in
+older records; a notice appears above every screen from 60% (supervisors, office admin,
+management) and from 85% for everyone. Background, rollout steps and the check queries are
+in [docs/record-archive-2026-12.md](docs/record-archive-2026-12.md).
 
 ### Feature usage by role (16 November 2026)
 

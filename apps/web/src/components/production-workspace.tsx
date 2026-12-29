@@ -258,7 +258,13 @@ export function ProductionWorkspace({
   closeDay,
   role,
   factoryScope,
+  onSearch,
+  olderRecords,
 }: {
+  /** Tells the app what the batch search holds, so it can look in older records too. */
+  onSearch?: (text: string) => void;
+  /** Whether finished batches of this site are kept in older records. */
+  olderRecords?: boolean;
   role: Role;
   /** The signed-in supervisor's factory; the view and planning stay inside it. */
   factoryScope?: "bottle" | "sachet";
@@ -796,10 +802,19 @@ export function ProductionWorkspace({
         ) : (
           <Panel
             title={t("Previous batches", "Kelompok terdahulu")}
-            detail={t(
-              "All saved plans and production records, newest work date first. Open a batch to see its full record.",
-              "Semua pelan dan rekod pengeluaran tersimpan, mengikut tarikh kerja terkini. Buka kelompok untuk melihat rekod penuh.",
-            )}
+            detail={
+              t(
+                "All saved plans and production records, newest work date first. Open a batch to see its full record.",
+                "Semua pelan dan rekod pengeluaran tersimpan, mengikut tarikh kerja terkini. Buka kelompok untuk melihat rekod penuh.",
+              ) +
+              (olderRecords
+                ? " " +
+                  t(
+                    "Finished batches with no stock left and no activity for 30 days are kept in older records: search at least 3 characters of the batch number to bring them up.",
+                    "Kelompok siap tanpa baki stok dan tanpa aktiviti selama 30 hari disimpan dalam rekod lama: cari sekurang-kurangnya 3 aksara nombor kelompok untuk memaparkannya.",
+                  )
+                : "")
+            }
           >
             <div className="history-filters">
               <label className="search-box">
@@ -809,7 +824,10 @@ export function ProductionWorkspace({
                 <Search size={16} />
                 <Input
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    onSearch?.(e.target.value);
+                  }}
                   placeholder={t(
                     "Batch number, product or date…",
                     "Nombor kelompok, produk atau tarikh…",

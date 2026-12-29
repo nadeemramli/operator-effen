@@ -51,6 +51,13 @@ site run one at a time. New: an order with stock issues cannot be removed (also 
 database). The document now holds only batches, stock records, settings and small daily
 records; nothing in it grows with AWB volume.
 
+Update 2026-12-29: that last sentence was wrong in one place, and the document's inventory
+lists had no way to shrink. Each supervisor sort count stored the day's order list for its
+product, and every finished batch, carton and receipt stayed for good under fixed ceilings
+(200 batches, 500 cartons). The live site was refused saves on 2026-12-28. The ceilings are
+removed, sort counts keep a digest, and finished records move to `public.operator_archive`:
+see [record-archive-2026-12.md](record-archive-2026-12.md).
+
 ## Why now
 
 The owner reports days with 2,000 AWBs to fulfil and PDFs of 1,000 labels. The current

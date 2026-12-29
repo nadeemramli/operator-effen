@@ -967,6 +967,115 @@ await check("C: stock issues live in their own table; balances count them; an AW
   assert.equal(removed.status, 400, JSON.stringify(removed.body));
   assert.match(removed.body.error, /stock, packing or handover/);
 });
+
+// ===================== Objective D: the document stays the size of the work in hand =====================
+// 2026-12-28: the live site refused saves with "This site's records are full". Finished
+// records now leave the document (20261229100000_operator_archive.sql).
+// Site A's stock-in supervisor was revoked in objective B: a second one for these scenarios.
+people.intakeD = { role: "intake", ws: W.a, name: "Synthetic Stock-in SV D" };
+{
+  const res = await fetch(supabase + "/auth/v1/admin/users", {
+    method: "POST",
+    headers: { apikey: serviceKey, authorization: "Bearer " + serviceKey, "content-type": "application/json" },
+    body: JSON.stringify({ email: email("intakeD"), password, email_confirm: true, app_metadata: {} }),
+  });
+  const body = await res.json();
+  assert.ok(res.ok, JSON.stringify(body));
+  people.intakeD.id = body.id;
+  sql(`insert into public.operator_memberships (workspace_id, user_id, role, display_name, scope) values ('${W.a}', '${body.id}', 'intake', '${people.intakeD.name}', 'site')`);
+}
+const inD = await session("intakeD");
+await check("D: finished records are archived on the first load of the day and stay readable", async () => {
+  const old = "2026-01-02T03:00:00.000Z";
+  const batch = (id) => ({ id, code: id.toUpperCase(), product: "cav", date: "2026-01-02", target: 2, actual: 2, sent: 2, steps: [], transferredAt: old, transferPic: "INT" });
+  const carton = (id) => ({ id: id + "-c", ref: id.toUpperCase(), batchId: id, product: "cav", unit: "bottle", qty: 2, rack: "A", pic: "R", at: old });
+  const empty = (id) => ({ id: id + "-a", cartonId: id + "-c", delta: -2, reason: "INT", at: old });
+  const add = (key, records) => `jsonb_set(%s, '{${key}}', coalesce(state -> '${key}', '[]'::jsonb) || '${JSON.stringify(records)}'::jsonb)`;
+  const set = [
+    add("batches", [batch("int-arch"), batch("int-arch2")]),
+    add("cartons", [carton("int-arch"), carton("int-arch2")]),
+    add("adjustments", [empty("int-arch"), empty("int-arch2")]),
+    add("trips", [{ id: "int-trip-old", date: "2026-01-02", driver: "INT Driver", assistant: "", pickupAt: old, recordedAt: old }]),
+    add("sortCounts", [{ id: "int-sort-old", date: "2026-01-02", product: "cav", expected: 1, counted: 1, fingerprint: "sha256:x", pic: "P", note: "", at: old }]),
+  ].reduce((inner, wrap) => wrap.replace("%s", inner), "state - 'archive'");
+  sql(`update public.operator_workspaces set state = ${set} where id = '${W.a}'`);
+  const first = await load(inD, W.a);
+  const ids = (list) => list.map((r) => r.id);
+  assert.equal(ids(first.state.batches).some((id) => id.startsWith("int-arch")), false);
+  assert.equal(ids(first.state.cartons).some((id) => id.startsWith("int-arch")), false);
+  assert.equal(ids(first.state.trips).includes("int-trip-old"), false);
+  assert.equal(first.state.archive.checkedOn, mytToday);
+  assert.ok(first.state.archive.batches >= 2 && first.state.archive.trips >= 1 && first.state.archive.sortCounts >= 1, JSON.stringify(first.state.archive));
+  assert.equal(first.capacity.limit, 3600000);
+  assert.ok(first.capacity.bytes > 1000 && first.capacity.bytes < 3600000, JSON.stringify(first.capacity));
+  assert.equal(sql(`select string_agg(id, ',' order by id) from public.operator_archive where workspace_id='${W.a}' and id like 'int-%'`), "int-arch,int-arch2,int-sort-old,int-trip-old");
+  // The same day's later loads do not ask again.
+  const rev = revision(W.a);
+  await load(inD, W.a);
+  assert.equal(revision(W.a), rev);
+  // By record, by number and by work date.
+  const byId = await api(inD, "GET", null, `?workspace=${W.a}&history=1&ids=int-arch-c`);
+  assert.equal(byId.status, 200, JSON.stringify(byId.body));
+  assert.deepEqual(byId.body.history.batches.map((b) => [b.batch.id, b.cartons[0].id, b.adjustments[0].delta]), [["int-arch", "int-arch-c", -2]]);
+  const byText = await api(inD, "GET", null, `?workspace=${W.a}&history=1&q=nt-arch`);
+  assert.deepEqual(byText.body.history.batches.map((b) => b.batch.id).sort(), ["int-arch", "int-arch2"]);
+  const byDay = await api(inD, "GET", null, `?workspace=${W.a}&history=1&days=2026-01-02`);
+  assert.ok(byDay.body.history.trips.some((t) => t.id === "int-trip-old") && byDay.body.history.sortCounts.some((c) => c.id === "int-sort-old"), JSON.stringify(byDay.body));
+  assert.equal((await api(inD, "GET", null, `?workspace=${W.a}&history=1&q=ab`)).status, 400);
+  // Another site's member gets nothing, through the API or the Data API.
+  const other = await session("prodB");
+  assert.equal((await api(other, "GET", null, `?workspace=${W.a}&history=1&ids=int-arch-c`)).status, 403);
+  await other.context.close();
+  const rows = await (await rest(`operator_archive?select=id&workspace_id=eq.${W.a}`, await token("prodB"))).json();
+  assert.deepEqual(rows, []);
+  const forged = await rest("operator_archive", await token("intakeD"), { method: "POST", body: JSON.stringify({ workspace_id: W.a, kind: "batch", id: "forged", doc: {} }) });
+  assert.ok(forged.status >= 400, "writing the archive directly is refused");
+});
+await check("D: an archived batch number stays taken; a command naming an archived carton brings its batch back", async () => {
+  const planner = await session("prodA");
+  const taken = await post(planner, "batch", { product: "cav", code: "int-arch", date: mytToday, target: 10 });
+  await planner.context.close();
+  assert.equal(taken.status, 400, JSON.stringify(taken.body));
+  assert.match(taken.body.error, /already exists/);
+  const back = await post(inD, "return", { cartonId: "int-arch-c", qty: 1, reason: "INT courier return", pic: "INT R" }, { role: "intake" });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  const doc = stored(W.a);
+  assert.ok(doc.batches.some((b) => b.id === "int-arch") && doc.cartons.some((c) => c.id === "int-arch-c") && doc.adjustments.some((a) => a.id === "int-arch-a"));
+  assert.deepEqual(doc.returns.filter((r) => r.cartonId === "int-arch-c").map((r) => r.qty), [1]);
+  assert.equal(doc.batches.some((b) => b.id === "int-arch2"), false, "only the batch named comes back");
+  assert.equal(sql(`select count(*) from public.operator_archive where workspace_id='${W.a}' and id='int-arch'`), "0");
+  assert.equal(sql(`select count(*) from public.operator_events where workspace_id='${W.a}' and body->>'action' in ('Records archived', 'Records restored from the archive')`), "2");
+  // With stock on its rack again the batch stays in use, also when the archive is forced.
+  sql(`select set_config('request.jwt.claim.sub', '${people.intakeD.id}', true), public.operator_archive_records('${W.a}', true)`);
+  assert.ok(stored(W.a).batches.some((b) => b.id === "int-arch"));
+});
+await check("D: screens find older records, and Reports shows what fills the site's records", async () => {
+  await inD.page.goto("/?view=trace");
+  await inD.page.getByPlaceholder(/Search batch number/).fill("INT-ARCH2");
+  await inD.page.locator(".trace-batch", { hasText: "INT-ARCH2" }).first().waitFor();
+  const m = await session("mgmt");
+  await m.page.goto("/?view=reports");
+  await m.page.getByRole("heading", { name: "Record storage" }).waitFor();
+  await m.page.getByText(/Older records: \d+ batches/).waitFor();
+  await m.context.close();
+});
+await check("D: a save that does not fit archives finished records and then saves", async () => {
+  // 41 old trips of 90 KB each: more than a save can hold (3.6 MB), within the table's 4 MB.
+  sql(`update public.operator_workspaces set state = jsonb_set(state, '{trips}', coalesce(state -> 'trips', '[]'::jsonb) || (
+    select jsonb_agg(jsonb_build_object('id', 'int-big-' || n, 'date', '2026-01-02', 'driver', 'INT Driver', 'assistant', '',
+      'pickupAt', '2026-01-02T01:00:00.000Z', 'recordedAt', '2026-01-02T01:00:00.000Z', 'note', repeat('x', 90000)))
+    from generate_series(1, 41) n)) where id = '${W.a}'`);
+  const full = await load(inD, W.a);
+  assert.ok(full.capacity.bytes > full.capacity.limit, JSON.stringify(full.capacity));
+  const saved = await post(inD, "return", { cartonId: "int-arch-c", qty: 1, reason: "INT second return", pic: "INT R" }, { role: "intake" });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body).slice(0, 300));
+  assert.ok(saved.body.capacity.bytes < 1000000, JSON.stringify(saved.body.capacity));
+  const doc = stored(W.a);
+  assert.equal(doc.trips.some((t) => t.id.startsWith("int-big-")), false);
+  assert.equal(doc.returns.filter((r) => r.cartonId === "int-arch-c").length, 2);
+  assert.equal(sql(`select count(*) from public.operator_archive where workspace_id='${W.a}' and id like 'int-big-%'`), "41");
+});
+await inD.context.close();
 await outC.context.close();
 await packers.context.close();
 

@@ -11,6 +11,7 @@ import {
   type AwbImport,
   type SkuAlias,
 } from "./awb-import.ts";
+import { sha256Hex } from "./sha256.ts";
 export type Lang = "en" | "ms";
 export const tr = (lang: Lang, en: string, ms: string) =>
   lang === "ms" ? ms : en;
@@ -617,7 +618,19 @@ export const packerProfiles = (s: Pick<Draft, "staffProfiles">) =>
 /** Display name for a stored performer reference (profile ID or legacy name). */
 export const staffName = (s: Pick<Draft, "staffProfiles">, ref?: string) =>
   (ref && s.staffProfiles?.find((p) => p.id === ref)?.name) || ref || "";
+/**
+ * Written only by the database's archive functions (20261229100000_operator_archive.sql):
+ * the Malaysia day they last looked for finished records, and how many records the archive
+ * holds for this site. Commands carry it through unchanged.
+ */
+export interface ArchiveStamp {
+  checkedOn?: string;
+  batches?: number;
+  trips?: number;
+  sortCounts?: number;
+}
 export interface Draft {
+  archive?: ArchiveStamp;
   staffProfiles?: StaffProfile[];
   trips?: Trip[];
   sortCounts?: SortCount[];
@@ -1017,7 +1030,8 @@ export function packageGroups(orders: Order[]): PackageGroup[] {
       a.courier.localeCompare(b.courier),
   );
 }
-export const demandFingerprint = (s: Draft, date: string, productId: string) =>
+/** One product's demand on one day: every reviewed order with its expected quantity. */
+const demandList = (s: Draft, date: string, productId: string) =>
   JSON.stringify(
     dailyOrders(s, date)
       .filter((o) => orderLines(o).some((l) => l.product === productId))
@@ -1029,6 +1043,30 @@ export const demandFingerprint = (s: Draft, date: string, productId: string) =>
       ])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   );
+const DEMAND_DIGEST = "sha256:";
+// Screens ask for the same day's digest on every render; the list is hashed once.
+const demandDigests = new Map<string, string>();
+const demandDigest = (list: string) => {
+  let digest = demandDigests.get(list);
+  if (!digest) {
+    if (demandDigests.size >= 32) demandDigests.clear();
+    digest = DEMAND_DIGEST + sha256Hex(list);
+    demandDigests.set(list, digest);
+  }
+  return digest;
+};
+/**
+ * What a supervisor's sort count was counted against: a digest of the day's demand for the
+ * product. A count keeps it to show when orders changed afterwards. It is a fixed 71
+ * characters; until 2026-12-29 a count stored the list itself (about 44 bytes per AWB),
+ * which made the workspace document grow with order volume.
+ */
+export const demandFingerprint = (s: Draft, date: string, productId: string) =>
+  demandDigest(demandList(s, date, productId));
+/** Whether a count's stored fingerprint (a digest, or the list on older counts) is this one. */
+export const sameDemand = (stored: string, current: string) =>
+  stored === current ||
+  (!stored.startsWith(DEMAND_DIGEST) && demandDigest(stored) === current);
 export const dailyTally = (s: Draft, date: string) =>
   products.map((p) => {
     const orders = dailyOrders(s, date).filter((o) =>
@@ -1051,7 +1089,7 @@ export const dailyTally = (s: Draft, date: string) =>
         (l) => l.actual !== null && l.actual !== l.expected,
       ).length,
       count,
-      stale: !!count && count.fingerprint !== demandFingerprint(s, date, p.id),
+      stale: !!count && !sameDemand(count.fingerprint, demandFingerprint(s, date, p.id)),
     };
   });
 /** Malaysia calendar day of a timestamp; "" when the timestamp cannot be read. */
@@ -3490,8 +3528,6 @@ export function applyCommand(current: Draft, cmd: Command): Draft {
       const awb = normalizeAwb(str("awb", false));
       if (awb.length > 40) throw new Error("Use an AWB of up to 40 characters.");
       const pic = str("pic");
-      if ((s.returns?.length ?? 0) >= 2000)
-        throw new Error("The returns list is full for this workspace.");
       (s.returns ??= []).unshift({
         id: id(),
         cartonId: c.id,
@@ -3676,22 +3712,11 @@ export function applyCommand(current: Draft, cmd: Command): Draft {
       e.recorder = recorder;
       e.actor = recorderLabel(recorder);
     }
-  // Ceilings sized to the 4 MB workspace document. On operational sites uploads and audit
-  // entries live in their own tables (20261015090000), so orders (about 620 B each) are
-  // what grows; the sandbox still keeps everything in its document.
-  if (
-    s.events.length > 9000 ||
-    s.orders.length > 5000 ||
-    s.batches.length > 200 ||
-    s.cartons.length > 500 ||
-    (s.adypocideReceipts?.length ?? 0) > 500 ||
-    (s.sortCounts?.length ?? 0) > 1000 ||
-    s.notes.length > 200 ||
-    (s.trips?.length ?? 0) > 500 ||
-    (s.returns?.length ?? 0) > 2000 ||
-    (s.machines?.length ?? 0) > 300
-  )
-    throw new Error(WORKSPACE_FULL);
+  // No ceiling on how many records a list may hold: a site keeps planning batches and
+  // receiving stock for as long as it runs. The one real limit is the size of the saved
+  // document (WORKSPACE_BYTES, checked by the API on the exact bytes it commits), and
+  // finished records leave the document for the archive long before that
+  // (20261229100000_operator_archive.sql).
   return s;
 }
 
@@ -3704,6 +3729,146 @@ export function applyCommand(current: Draft, cmd: Command): Draft {
 export const WORKSPACE_BYTES = 3_600_000;
 export const WORKSPACE_FULL =
   "This site's records are full. This change has not been saved. Tell the office admin.";
+/**
+ * The lists the workspace document stores. Orders, stock issues, uploads and audit entries
+ * have their own tables and are not part of its size.
+ */
+export const DOCUMENT_LISTS = [
+  "batches",
+  "cartons",
+  "adypocideReceipts",
+  "adjustments",
+  "counts",
+  "boxing",
+  "returns",
+  "sortCounts",
+  "trips",
+  "notes",
+  "closedDays",
+  "machines",
+  "staffProfiles",
+  "skuAliases",
+] as const;
+export type DocumentList = (typeof DOCUMENT_LISTS)[number];
+/** From this share of WORKSPACE_BYTES the office is told; saves are refused only at 100%. */
+export const WORKSPACE_WATCH = 0.6;
+export const WORKSPACE_HIGH = 0.85;
+export interface WorkspaceUsage {
+  /** Size of the saved document in bytes, and the most the API saves. */
+  bytes: number;
+  limit: number;
+  /** bytes / limit, from 0 to 1 and above. */
+  share: number;
+  level: "ok" | "watch" | "high";
+  /** Records and bytes per list, largest first. */
+  lists: { key: DocumentList; count: number; bytes: number }[];
+}
+const utf8Bytes = (value: unknown) =>
+  new TextEncoder().encode(JSON.stringify(value) ?? "").length;
+/**
+ * How full a site's document is and what fills it. `bytes` is the size the server measured
+ * on the stored document; without it the lists are added up, which is close.
+ */
+export function workspaceUsage(doc: Partial<Draft>, bytes?: number): WorkspaceUsage {
+  const lists = DOCUMENT_LISTS.map((key) => {
+    const list = (doc[key] ?? []) as unknown[];
+    return { key, count: list.length, bytes: list.length ? utf8Bytes(list) : 0 };
+  }).sort((a, b) => b.bytes - a.bytes);
+  const total = bytes ?? lists.reduce((n, l) => n + l.bytes, 0);
+  const share = total / WORKSPACE_BYTES;
+  return {
+    bytes: total,
+    limit: WORKSPACE_BYTES,
+    share,
+    level: share >= WORKSPACE_HIGH ? "high" : share >= WORKSPACE_WATCH ? "watch" : "ok",
+    lists,
+  };
+}
+
+/**
+ * Archived records (20261229100000_operator_archive.sql). Finished batches leave the
+ * document whole, with everything recorded against them; driver trips and supervisor sort
+ * counts leave by work date. Screens add the ones they are asked to show back into the
+ * state they read (`withHistory`); the server puts one back into the document when a
+ * command names it (`archivedRefs`).
+ */
+export interface ArchivedBatch {
+  batch: Batch;
+  cartons: Carton[];
+  receipts: AdypocideReceipt[];
+  adjustments: Adjustment[];
+  counts: Count[];
+  boxing: Boxing[];
+  returns: Return[];
+}
+export interface History {
+  batches: ArchivedBatch[];
+  trips: Trip[];
+  sortCounts: SortCount[];
+}
+export const emptyHistory = (): History => ({ batches: [], trips: [], sortCounts: [] });
+/** Whether the archive holds anything for this site. */
+export const archiveHolds = (s: Pick<Draft, "archive">) =>
+  (s.archive?.batches ?? 0) + (s.archive?.trips ?? 0) + (s.archive?.sortCounts ?? 0) > 0;
+/** Nothing newer than this many days is ever archived (the shortest window). */
+export const ARCHIVE_MIN_DAYS = 7;
+const byId = <T extends { id: string }>(first: T[], more: T[]) => {
+  const seen = new Set(first.map((r) => r.id));
+  const extra = more.filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+  return extra.length ? [...first, ...extra] : first;
+};
+/** Two sets of archived records as one; the first copy of a record stands. */
+export const mergeHistory = (a: History, b: History): History => {
+  const seen = new Set(a.batches.map((x) => x.batch.id));
+  return {
+    batches: [
+      ...a.batches,
+      ...b.batches.filter((x) => !seen.has(x.batch.id) && !!seen.add(x.batch.id)),
+    ],
+    trips: byId(a.trips, b.trips),
+    sortCounts: byId(a.sortCounts, b.sortCounts),
+  };
+};
+/**
+ * The state with archived records added after the live ones (the lists are newest first).
+ * A record the document holds always stands: a batch that was put back is read from the
+ * document, never from an older archived copy, and an archived batch is added whole or not
+ * at all.
+ */
+export function withHistory(s: Draft, h: History): Draft {
+  const live = new Set(s.batches.map((b) => b.id));
+  const bundles = h.batches.filter((x) => !live.has(x.batch.id));
+  if (!bundles.length && !h.trips.length && !h.sortCounts.length) return s;
+  return {
+    ...s,
+    batches: byId(s.batches, bundles.map((x) => x.batch)),
+    cartons: byId(s.cartons, bundles.flatMap((x) => x.cartons)),
+    adypocideReceipts: byId(s.adypocideReceipts ?? [], bundles.flatMap((x) => x.receipts)),
+    adjustments: byId(s.adjustments, bundles.flatMap((x) => x.adjustments)),
+    counts: byId(s.counts, bundles.flatMap((x) => x.counts)),
+    boxing: byId(s.boxing, bundles.flatMap((x) => x.boxing)),
+    returns: byId(s.returns ?? [], bundles.flatMap((x) => x.returns)),
+    trips: byId(s.trips ?? [], h.trips),
+    sortCounts: byId(s.sortCounts ?? [], h.sortCounts),
+  };
+}
+/** Input fields that name a record the archive can hold. */
+const ARCHIVE_REF_FIELDS = ["id", "batchId", "cartonId", "receiptId", "countId", "sourceId"];
+/**
+ * Record identifiers a command names that the document does not hold, when the archive
+ * holds records: the server looks them up there and puts their records back first.
+ */
+export function archivedRefs(s: Draft, input: Record<string, unknown>): string[] {
+  if (!archiveHolds(s)) return [];
+  const named = ARCHIVE_REF_FIELDS.map((k) => input[k]).filter(
+    (v): v is string => typeof v === "string" && v.length > 0 && v.length <= 200,
+  );
+  if (!named.length) return [];
+  const held = new Set<string>();
+  for (const list of [s.batches, s.cartons, s.adypocideReceipts, s.counts, s.trips])
+    for (const r of list ?? []) held.add(r.id);
+  return [...new Set(named.filter((id) => !held.has(id)))];
+}
 
 // Idempotency records commit atomically with the workspace state they describe.
 export const OPERATION_LIMIT = 500;

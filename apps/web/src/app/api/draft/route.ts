@@ -4,8 +4,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveAccess, type Membership } from "@/lib/supabase/server";
 import {
   applyCommand,
+  ARCHIVE_MIN_DAYS,
+  archivedRefs,
+  archiveHolds,
   ConflictError,
   createDraft,
+  emptyHistory,
   findOperation,
   previewCapabilities,
   recordOperation,
@@ -30,7 +34,12 @@ import {
   outOfScopeKeys,
 } from "@/lib/access";
 import { validateImport } from "@/lib/awb-import";
-import { rebaseLoop, STALE_MESSAGE, type RebaseStep } from "@/lib/rebase";
+import {
+  MAX_REBASE_ATTEMPTS,
+  rebaseLoop,
+  STALE_MESSAGE,
+  type RebaseStep,
+} from "@/lib/rebase";
 import { commandRules } from "@/lib/capabilities";
 import {
   openPackerSession,
@@ -60,6 +69,13 @@ import {
   archivedByAwb,
   archiveOrders,
   needsArchive,
+  archiveDue,
+  archiveRecords,
+  archivedBatchCode,
+  loadHistory,
+  restoreRecords,
+  restoreSortCounts,
+  todayMyt,
   searchArchive,
   loadImport,
   StoreError,
@@ -92,6 +108,35 @@ const actorView = (userId: string, m?: Membership) =>
         factory: m.factory,
       }
     : { kind: "preview" as const, userId };
+/** Lists whose finished records the archive holds (20261229100000_operator_archive.sql). */
+const ARCHIVED_LISTS = new Set([
+  "batches",
+  "cartons",
+  "adypocideReceipts",
+  "adjustments",
+  "counts",
+  "boxing",
+  "returns",
+  "trips",
+]);
+/** Commands that read the supervisor sort counts of a work date. */
+const SORT_COUNT_READERS = new Set([
+  "sort-count",
+  "assign-package",
+  "assign-orders",
+  "issue-orders",
+]);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const daysBefore = (day: string, by: number) => {
+  const d = new Date(day + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() - by);
+  return d.toISOString().slice(0, 10);
+};
+/** How full the stored document is, for the capacity notice (compact JSON, as saved). */
+const capacity = (doc: unknown) => ({
+  bytes: Buffer.byteLength(JSON.stringify(doc)),
+  limit: WORKSPACE_BYTES,
+});
 const sandboxPdf = (userId: string, file: { id: string; path: string }) =>
   new RegExp(`^${userId}/[a-f0-9]{64}\\.pdf$`).test(file.path) &&
   file.path === `${userId}/${file.id}.pdf`;
@@ -105,7 +150,21 @@ export async function GET(request: NextRequest) {
   const importId = params.get("import"),
     entities = params.get("events")?.split(",").filter(Boolean),
     archiveQuery = params.get("archive")?.trim();
+  // Archived records a screen asks for: by work date, record identifier or number.
+  const history =
+    params.get("history") === null
+      ? undefined
+      : {
+          days: (params.get("days") ?? "").split(",").filter((d) => DAY.test(d)),
+          ids: (params.get("ids") ?? "").split(",").filter(Boolean),
+          q: params.get("q")?.trim() || undefined,
+        };
   if (
+    (history &&
+      (history.days.length > 31 ||
+        history.ids.length > 50 ||
+        history.ids.some((id) => id.length > 200) ||
+        (history.q !== undefined && (history.q.length < 3 || history.q.length > 40)))) ||
     (entities && (entities.length > 50 || entities.some((e) => e.length > 200))) ||
     (archiveQuery !== undefined && (archiveQuery.length < 3 || archiveQuery.length > 40))
   )
@@ -132,9 +191,24 @@ export async function GET(request: NextRequest) {
       if (error || !data)
         return json({ error: "Unable to load your site workspace." }, 503);
     }
+    // Finished records leave the document on the first load of the day.
+    if (
+      archiveDue(data.state as Draft) &&
+      (await archiveRecords(db, m.workspaceId)) !== null
+    ) {
+      ({ data, error } = await load());
+      if (error || !data)
+        return json({ error: "Unable to load your site workspace." }, 503);
+    }
     const doc = data.state as Draft;
     let state: Draft;
     try {
+      if (history)
+        return json({
+          history: legacyDocument(doc)
+            ? emptyHistory()
+            : await loadHistory(db, m.workspaceId, history),
+        });
       // One upload with its label rows, or the audit entries about some records.
       if (importId) {
         const found = legacyDocument(doc)
@@ -162,6 +236,7 @@ export async function GET(request: NextRequest) {
     return json({
       state: withBatchReferences(state),
       revision: data.revision,
+      capacity: capacity(doc),
       actor: actorView(user.id, m),
       workspaces: memberships.map((w) => ({
         id: w.workspaceId,
@@ -207,8 +282,10 @@ export async function GET(request: NextRequest) {
   if (entities)
     return json({ events: sandbox.events.filter((e) => entities.includes(e.entity)) });
   if (archiveQuery) return json({ orders: [] });
+  if (history) return json({ history: emptyHistory() });
   return json({
     ...data,
+    capacity: capacity(sandbox),
     state: withBatchReferences(data.state as Draft),
     actor: actorView(user.id),
   });
@@ -345,7 +422,7 @@ export async function POST(request: NextRequest) {
           ),
         };
       if (!result.data) return { stale: true };
-      return { done: json(result.data) };
+      return { done: json({ ...result.data, capacity: capacity(result.data.state) }) };
     }, staleResponse);
   }
 
@@ -412,7 +489,10 @@ export async function POST(request: NextRequest) {
   }
   // Load the latest state, apply, commit with its revision; repeat if someone saved first.
   // The operation-ID replay check is the first step of every attempt.
-  let archiveChecked = false;
+  let archiveChecked = false,
+    restored = false,
+    countsRestored = false,
+    forced = false;
   const response = await rebaseLoop(async (): Promise<RebaseStep<NextResponse>> => {
     const prior = await db
       .from("operator_commits")
@@ -464,6 +544,29 @@ export async function POST(request: NextRequest) {
               ),
       };
     const current = loaded.data.state as Draft;
+    // A command that names an archived record gets it back in the document first, whole,
+    // and then runs on the reloaded state. Batch numbers stay unique across the archive.
+    if (!legacyDocument(current) && archiveHolds(current))
+      try {
+        const refs =
+          !restored && commandRules[type]?.stateKeys.some((k) => ARCHIVED_LISTS.has(k))
+            ? archivedRefs(current, input)
+            : [];
+        if (refs.length) {
+          restored = true;
+          if ((await restoreRecords(db, membership.workspaceId, refs)) > 0)
+            return { stale: true };
+        }
+        if (
+          type === "batch" &&
+          typeof input.code === "string" &&
+          input.code.trim() &&
+          (await archivedBatchCode(db, membership.workspaceId, input.code.trim()))
+        )
+          return { done: json({ error: "That batch number already exists." }, 400) };
+      } catch {
+        return { done: json({ error: "Unable to load your site workspace." }, 503) };
+      }
     // The orders this command reads or changes come from their table (WP C), with the
     // versions the commit is checked against.
     const ordersInTable = !legacyOrders(current);
@@ -479,6 +582,27 @@ export async function POST(request: NextRequest) {
         return { done: json({ error: "Unable to load your site workspace." }, 503) };
       }
       current.orders = loadedOrders.orders;
+    }
+    // A command on an old work date reads that day's supervisor counts: archived ones
+    // go back into the document first.
+    if (
+      !countsRestored &&
+      SORT_COUNT_READERS.has(type) &&
+      (current.archive?.sortCounts ?? 0) > 0
+    ) {
+      const cutoff = daysBefore(todayMyt(), ARCHIVE_MIN_DAYS);
+      const days = [
+        ...new Set([String(input.date ?? ""), ...loadedOrders.orders.map((o) => o.date)]),
+      ].filter((d) => DAY.test(d ?? "") && d < cutoff);
+      if (days.length) {
+        countsRestored = true;
+        try {
+          if ((await restoreSortCounts(db, membership.workspaceId, days)) > 0)
+            return { stale: true };
+        } catch {
+          return { done: json({ error: "Unable to load your site workspace." }, 503) };
+        }
+      }
     }
     // The upload this command reads or changes comes from its table (WP A).
     const legacy = legacyDocument(current),
@@ -578,8 +702,23 @@ export async function POST(request: NextRequest) {
               hydrated ? addedIssues(hydrated, state.issues) : undefined,
             ),
       );
-      if (new TextEncoder().encode(stateText).length > WORKSPACE_BYTES)
+      const bytes = Buffer.byteLength(stateText);
+      if (bytes > WORKSPACE_BYTES) {
+        // The save does not fit: archive finished records now (shorter windows included)
+        // and try again on the smaller document. Refused only when that frees nothing.
+        if (!forced && !legacy) {
+          forced = true;
+          if (((await archiveRecords(db, membership.workspaceId, true)) ?? 0) > 0)
+            return { stale: true };
+        }
+        console.error("operator: save refused, workspace document full", {
+          workspace: membership.workspaceId,
+          command: type,
+          bytes,
+          limit: WORKSPACE_BYTES,
+        });
         throw new Error(WORKSPACE_FULL);
+      }
     } catch (e) {
       return { done: domainError(e) };
     }
@@ -655,6 +794,7 @@ export async function POST(request: NextRequest) {
         : {}),
       revision: saved.new_revision,
       replayed: saved.replayed,
+      capacity: capacity(saved.new_state),
       ...(packer ? { packerExpiresAt: Date.now() + PACKER_IDLE_MS } : {}),
     });
     // Each save keeps the packer's session open for another idle period.
@@ -665,7 +805,9 @@ export async function POST(request: NextRequest) {
         packerCookieOptions(PACKER_IDLE_MS),
       );
     return { done: response };
-  }, staleResponse);
+    // Up to three attempts may go to the archive (records put back, sort counts put back,
+    // room made); the usual attempts against other people's saves stay on top of those.
+  }, staleResponse, MAX_REBASE_ATTEMPTS + 3);
   // A refused save (rule, permission or conflict) is counted for the usage report; the
   // reason and the entered values are not kept.
   if ([400, 403, 409].includes(response.status))
