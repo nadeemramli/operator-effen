@@ -12,11 +12,11 @@ import {
   ShieldCheck,
   LoaderCircle,
 } from "lucide-react";
-import type { SubmitEvent } from "react";
 import { errorMessage } from "@/lib/error-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { SubmitEvent } from "react";
 
 export const LoginForm = ({
   expired = false,

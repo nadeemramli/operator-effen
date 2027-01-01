@@ -2,19 +2,6 @@
 
 import { useState } from "react";
 import { Check } from "lucide-react";
-import { Button } from "./ui/button";
-import { Input } from "./ui/input";
-import { PersonBadge } from "./person-profile";
-import {
-  Panel,
-  Empty,
-  OrderProducts,
-  OrderQuantities,
-  Status,
-  units,
-} from "./draft-primitives";
-import type { FormSpec, Field } from "./draft-primitives";
-import type { Draft, Lang, Order, PackageGroup, Role } from "@/lib/draft";
 import { channels } from "@/lib/awb-import";
 import {
   dailyInventory,
@@ -34,6 +21,19 @@ import {
   today,
   tr,
 } from "@/lib/draft";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { PersonBadge } from "./person-profile";
+import {
+  Panel,
+  Empty,
+  OrderProducts,
+  OrderQuantities,
+  Status,
+  units,
+} from "./draft-primitives";
+import type { FormSpec, Field } from "./draft-primitives";
+import type { Draft, Lang, Order, PackageGroup, Role } from "@/lib/draft";
 
 /**
  * What one parcel of a group holds, per product: "Cavernosil 4 bottles · Synovil 6 bottles".

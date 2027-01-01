@@ -2,9 +2,6 @@
 
 import { useState } from "react";
 import { UserPlus, Users } from "lucide-react";
-import { FormError } from "./form-error";
-import { PersonBadge } from "./person-profile";
-import type { Draft, Lang, TeamRole } from "@/lib/draft";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -16,6 +13,9 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { roleLabel, roles, tr } from "@/lib/draft";
+import { PersonBadge } from "./person-profile";
+import { FormError } from "./form-error";
+import type { Draft, Lang, TeamRole } from "@/lib/draft";
 
 /**
  * A team's preset PIC names (production, stock-in or stock-out). The supervisor adds each

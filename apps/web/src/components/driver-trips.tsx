@@ -1,10 +1,6 @@
 "use client";
 import { useState } from "react";
 import { Camera, Clock, ImageIcon, Plus, Truck, UserRound } from "lucide-react";
-import { Empty, Metric, Panel } from "./draft-primitives";
-import { TripPhoto } from "./trip-photo";
-import type { FormSpec } from "./draft-primitives";
-import type { Draft, Lang, Trip } from "@/lib/draft";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -15,6 +11,10 @@ import {
   tr,
   tripAssistants,
 } from "@/lib/draft";
+import { Empty, Metric, Panel } from "./draft-primitives";
+import { TripPhoto } from "./trip-photo";
+import type { FormSpec } from "./draft-primitives";
+import type { Draft, Lang, Trip } from "@/lib/draft";
 
 const nowMyt = () => toMyt(new Date().toISOString());
 const time = (iso?: string) => (iso ? toMyt(iso).slice(11, 16) : "—");

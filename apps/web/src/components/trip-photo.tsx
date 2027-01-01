@@ -1,7 +1,5 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { FormError } from "./form-error";
-import type { Lang } from "@/lib/draft";
 import { errorMessage } from "@/lib/error-message";
 import { hex } from "@/lib/hex";
 import { Input } from "@/components/ui/input";
@@ -13,6 +11,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { tr } from "@/lib/draft";
+import { FormError } from "./form-error";
+import type { Lang } from "@/lib/draft";
 
 const MAX_SIDE = 1600;
 

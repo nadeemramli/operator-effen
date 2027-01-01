@@ -12,18 +12,6 @@ import {
   Settings,
   Wrench,
 } from "lucide-react";
-import { PersonBadge } from "./person-profile";
-import { Empty, Panel, ProductName } from "./draft-primitives";
-import type { Field, FormSpec } from "./draft-primitives";
-import type {
-  Batch,
-  Draft,
-  Lang,
-  Machine,
-  Role,
-  SachetStage,
-  Step,
-} from "@/lib/draft";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -60,6 +48,18 @@ import {
   tr,
   warehouseStages,
   warehouseStagesDone,
+} from "@/lib/draft";
+import { PersonBadge } from "./person-profile";
+import { Empty, Panel, ProductName } from "./draft-primitives";
+import type { Field, FormSpec } from "./draft-primitives";
+import type {
+  Batch,
+  Draft,
+  Lang,
+  Machine,
+  Role,
+  SachetStage,
+  Step,
 } from "@/lib/draft";
 
 type Show = (spec: FormSpec) => void;

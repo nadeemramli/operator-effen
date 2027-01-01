@@ -17,24 +17,6 @@ import {
   Wrench,
   Search,
 } from "lucide-react";
-import { PersonBadge, PersonSelect } from "./person-profile";
-import {
-  MachineRegistry,
-  ProcessPicHistory,
-  ProcessPicTools,
-  StageRecords,
-  when,
-} from "./sachet-records";
-import {
-  Empty,
-  FormError,
-  Panel,
-  ProductName,
-  fmt,
-  units,
-} from "./draft-primitives";
-import type { Field, FormSpec } from "./draft-primitives";
-import type { Batch, Draft, Lang, Role } from "@/lib/draft";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,6 +46,24 @@ import {
   tr,
   recorderLabel,
 } from "@/lib/draft";
+import { PersonBadge, PersonSelect } from "./person-profile";
+import {
+  MachineRegistry,
+  ProcessPicHistory,
+  ProcessPicTools,
+  StageRecords,
+  when,
+} from "./sachet-records";
+import {
+  Empty,
+  FormError,
+  Panel,
+  ProductName,
+  fmt,
+  units,
+} from "./draft-primitives";
+import type { Field, FormSpec } from "./draft-primitives";
+import type { Batch, Draft, Lang, Role } from "@/lib/draft";
 
 export { ProcessPicHistory } from "./sachet-records";
 

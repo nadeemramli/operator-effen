@@ -10,19 +10,6 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { Button } from "./ui/button";
-import { Input } from "./ui/input";
-import { FormError, Panel, units } from "./draft-primitives";
-import { SkuAliasPanel } from "./sku-aliases";
-import type { ReactNode } from "react";
-import type { Draft, Lang, Order, Role } from "@/lib/draft";
-import type {
-  AwbImport,
-  ImportLine,
-  ImportRow,
-  ParsedPage,
-  ImportFile,
-} from "@/lib/awb-import";
 import { errorMessage } from "@/lib/error-message";
 import { hex } from "@/lib/hex";
 import {
@@ -40,6 +27,19 @@ import {
   skuAliasProblem,
 } from "@/lib/awb-import";
 import { orderHasActivity, products, today, tr } from "@/lib/draft";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { FormError, Panel, units } from "./draft-primitives";
+import { SkuAliasPanel } from "./sku-aliases";
+import type { ReactNode } from "react";
+import type { Draft, Lang, Order, Role } from "@/lib/draft";
+import type {
+  AwbImport,
+  ImportLine,
+  ImportRow,
+  ParsedPage,
+  ImportFile,
+} from "@/lib/awb-import";
 
 interface Props {
   /**

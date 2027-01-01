@@ -1,10 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { asFactory } from "@/lib/access";
+import { effectiveCapabilities } from "@/lib/capabilities";
 import { authCookieOptions, SESSION_ONLY_COOKIE } from "./remember";
 import type { Factory } from "@/lib/access";
 import type { Capability } from "@/lib/capabilities";
-import { asFactory } from "@/lib/access";
-import { effectiveCapabilities } from "@/lib/capabilities";
 
 /**
  * `sessionOnly` overrides the stored "keep me signed in" choice (used at sign-in).

@@ -9,12 +9,6 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { Button } from "./ui/button";
-import { Input } from "./ui/input";
-import { FormError, Panel } from "./draft-primitives";
-import type { ReactNode } from "react";
-import type { Draft, Lang } from "@/lib/draft";
-import type { CatalogEntry, SkuMarket } from "@/lib/awb-import";
 import {
   catalogSections,
   defaultPackageName,
@@ -23,6 +17,12 @@ import {
   skuMarkets,
 } from "@/lib/awb-import";
 import { products, recorderLabel, tr } from "@/lib/draft";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { FormError, Panel } from "./draft-primitives";
+import type { ReactNode } from "react";
+import type { Draft, Lang } from "@/lib/draft";
+import type { CatalogEntry, SkuMarket } from "@/lib/awb-import";
 
 type Command = (
   type: string,

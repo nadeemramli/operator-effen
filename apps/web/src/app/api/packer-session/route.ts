@@ -1,6 +1,4 @@
 import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
-import type { Membership } from "@/lib/supabase/server";
 import { commitSecret } from "@/lib/access";
 import {
   openPackerSession,
@@ -11,6 +9,8 @@ import {
 } from "@/lib/packer-session";
 import { sameOrigin } from "@/lib/request-origin";
 import { resolveAccess } from "@/lib/supabase/server";
+import type { Membership } from "@/lib/supabase/server";
+import type { NextRequest } from "next/server";
 
 // Unlocks one packer profile on the shared packer sign-in after the database accepts its
 // PIN (operator_verify_staff_pin, which also counts wrong PINs and locks the profile).

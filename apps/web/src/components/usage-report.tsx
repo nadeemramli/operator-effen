@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { roles, tr } from "@/lib/draft";
+import { summarizeUsage, USAGE_PERIODS } from "@/lib/usage";
 import { Empty, fmt, Panel } from "./draft-primitives";
 import type { Capability } from "@/lib/capabilities";
 import type { View } from "@/lib/landing";
 import type { RoleUsage, UsagePerson, UsageRow } from "@/lib/usage";
 import type { Lang, StaffProfile } from "@/lib/draft";
-import { roles, tr } from "@/lib/draft";
-import { summarizeUsage, USAGE_PERIODS } from "@/lib/usage";
 
 const capabilityNames: Record<Capability, [string, string]> = {
   "production.plan": ["Plan and run batches", "Rancang dan jalankan kelompok"],

@@ -1,14 +1,14 @@
 "use client";
 
 import { useMemo } from "react";
-import { fmt, Panel } from "./draft-primitives";
-import type { DocumentList, Draft, Lang } from "@/lib/draft";
 import {
   tr,
   workspaceUsage,
   WORKSPACE_HIGH,
   WORKSPACE_WATCH,
 } from "@/lib/draft";
+import { fmt, Panel } from "./draft-primitives";
+import type { DocumentList, Draft, Lang } from "@/lib/draft";
 
 /**
  * How full the site's document is, as the server measured it on the last load or save.

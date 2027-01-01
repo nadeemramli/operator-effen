@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
-import type { Membership } from "@/lib/supabase/server";
 import { resolveAccess } from "@/lib/supabase/server";
 import { sameOrigin } from "@/lib/request-origin";
+import type { NextRequest } from "next/server";
+import type { Membership } from "@/lib/supabase/server";
 
 // Operational sources: <workspace id>/<sha256>.pdf in operator-sources, shared by site
 // capability (storage RLS enforces the same rules). The fictional sandbox keeps its

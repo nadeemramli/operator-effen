@@ -1,10 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
 import {
   authCookieOptions,
   SESSION_ONLY_COOKIE,
 } from "@/lib/supabase/remember";
+import type { NextRequest } from "next/server";
 
 export const proxy = async (request: NextRequest) => {
   let response = NextResponse.next({ request });

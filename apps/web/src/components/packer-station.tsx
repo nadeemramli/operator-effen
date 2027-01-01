@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { KeyRound, Lock, UserPlus } from "lucide-react";
-import { FormError } from "./form-error";
-import { Panel } from "./draft-primitives";
-import { PersonBadge } from "./person-profile";
-import type { Draft, Lang } from "@/lib/draft";
 import { errorMessage } from "@/lib/error-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { packerProfiles, tr } from "@/lib/draft";
+import { FormError } from "./form-error";
+import { Panel } from "./draft-primitives";
+import { PersonBadge } from "./person-profile";
+import type { Draft, Lang } from "@/lib/draft";
 
 /**
  * Shared packer sign-in: each packer taps their name and enters their own PIN. The server checks the PIN and unlocks that one profile on this device; saves name the packer from that session. The fictional preview has no PINs and unlocks a sample profile directly.

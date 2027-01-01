@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
-import type { Membership } from "@/lib/supabase/server";
 import { resolveAccess } from "@/lib/supabase/server";
 import { sameOrigin } from "@/lib/request-origin";
+import type { NextRequest } from "next/server";
+import type { Membership } from "@/lib/supabase/server";
 
 // Driver trip photos. Operational: <workspace id>/<driver user id>/<sha256>.jpg in
 // operator-trip-photos; a driver uploads and reads only their own folder, colleagues with

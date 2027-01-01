@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
-import type { Membership } from "@/lib/supabase/server";
 import { sameOrigin } from "@/lib/request-origin";
 import { resolveAccess } from "@/lib/supabase/server";
+import type { NextRequest } from "next/server";
+import type { Membership } from "@/lib/supabase/server";
 
 // Packer PINs, set by the stock-out supervisor or HR. The database keeps only bcrypt hashes
 // outside the workspace state and re-checks the caller (operator_set_staff_pin).

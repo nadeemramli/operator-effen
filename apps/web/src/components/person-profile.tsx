@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import type { Lang } from "@/lib/draft";
 import { Input } from "@/components/ui/input";
 import { people, tr } from "@/lib/draft";
+import type { Lang } from "@/lib/draft";
 
 const colors = [
   "#4f9ed8",

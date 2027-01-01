@@ -1,3 +1,4 @@
+import path from "node:path";
 import { globalIgnores } from "eslint/config";
 import core from "ultracite/eslint/core";
 import next from "ultracite/eslint/next";
@@ -9,8 +10,15 @@ const config = [
   ...next,
   globalIgnores(["public/vendor/**"]),
   {
-    // next/link and next/image live in this app, not at the workspace root.
-    settings: { next: { rootDir: import.meta.dirname } },
+    // Resolved from this app, so runs from the root and from here agree.
+    settings: {
+      "import-x/resolver": {
+        typescript: {
+          project: path.join(import.meta.dirname, "tsconfig.json"),
+        },
+      },
+      next: { rootDir: import.meta.dirname },
+    },
   },
   {
     // Rules eslint-config-next enforced here that the presets leave off.
