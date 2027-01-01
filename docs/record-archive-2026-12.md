@@ -93,7 +93,7 @@ Hosted project `operator-effen`, one site, application at PR #48.
 | After `operator_archive` | 2682 | 1,085,758 bytes | table, functions, policy and grants in place; nothing moves until the first load |
 
 Between the deployment and the migrations the site saved 23 new batches and 5 sachet box
-counts; the last refusals of those two commands were on 2026-12-29 before the deployment.
+counts, which the ceilings would have refused.
 
 The archive was rehearsed on the live document inside a transaction that was rolled back.
 The first run moves 379 records: 14 batches (10 with no stock left, 4 cancelled; all from
