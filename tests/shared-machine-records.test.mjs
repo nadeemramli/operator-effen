@@ -7,33 +7,44 @@ import {
   ConflictError,
   createDraft,
   stageStep,
-} from "../apps/web/src/lib/draft.ts";
-import { outOfScopeKeys } from "../apps/web/src/lib/access.ts";
+} from "@operator/web/src/lib/draft.ts";
+import { outOfScopeKeys } from "@operator/web/src/lib/access.ts";
 
 const member = (role, siteId = "site-a") => ({
   kind: "member",
   role,
-  name: "Synthetic " + role + " SV",
-  userId: "u-" + role + "-" + siteId,
+  name: `Synthetic ${role} SV`,
+  userId: `u-${role}-${siteId}`,
   siteId,
 });
 const as = (s, role, type, input, siteId) =>
   applyCommand(s, { type, role, input, actor: member(role, siteId) });
 const stages = ["mixing", "filling", "batching", "hologram", "wrapping"];
 
-function withMachines() {
+const withMachines = () => {
   let s = createDraft();
-  s = as(s, "production", "machine-create", { stage: "hologram", name: "Holo A", code: "HA-1" });
+  s = as(s, "production", "machine-create", {
+    stage: "hologram",
+    name: "Holo A",
+    code: "HA-1",
+  });
   s = as(s, "intake", "machine-create", { stage: "hologram", name: "Holo B" });
-  s = as(s, "production", "machine-create", { stage: "mixing", name: "Mixer 1" });
-  s = as(s, "production", "batch", { product: "ady", code: "SHARED-1", date: "2026-09-30" });
+  s = as(s, "production", "machine-create", {
+    stage: "mixing",
+    name: "Mixer 1",
+  });
+  s = as(s, "production", "batch", {
+    product: "ady",
+    code: "SHARED-1",
+    date: "2026-09-30",
+  });
   return s;
-}
+};
 const machine = (s, name) => s.machines.find((m) => m.name === name);
 
 test("Production and Stock-in edit the same stage record; no second history is created", () => {
   let s = withMachines();
-  const id = s.batches[0].id;
+  const [{ id }] = s.batches;
   s = as(s, "production", "machine", {
     id,
     stage: "hologram",
@@ -52,8 +63,11 @@ test("Production and Stock-in edit the same stage record; no second history is c
     reason: "Wrong machine chosen on the line",
     expectedVersion: step.version,
   });
-  const after = s.batches[0];
-  assert.equal(after.steps.filter((x) => x.sachetStage === "hologram").length, 1);
+  const [after] = s.batches;
+  assert.equal(
+    after.steps.filter((x) => x.sachetStage === "hologram").length,
+    1
+  );
   const updated = stageStep(after, "hologram");
   assert.equal(updated.machineName, "Holo B");
   assert.equal(updated.corrections[0].from, "Holo A");
@@ -62,8 +76,9 @@ test("Production and Stock-in edit the same stage record; no second history is c
   // Stock-in can record a warehouse stage too; Production sees it (same state). The factory
   // stages (mixing, filling) are production's.
   assert.throws(
-    () => as(s, "intake", "machine", { id, stage: "mixing", pic: "Operator M" }),
-    /recorded by production/,
+    () =>
+      as(s, "intake", "machine", { id, stage: "mixing", pic: "Operator M" }),
+    /recorded by production/u
   );
   s = as(s, "intake", "machine", { id, stage: "batching", pic: "Operator B" });
   assert.equal(stageStep(s.batches[0], "batching").recordedBy.role, "intake");
@@ -71,7 +86,7 @@ test("Production and Stock-in edit the same stage record; no second history is c
 
 test("machine registry: create, find, edit and deactivate without rewriting history", () => {
   let s = withMachines();
-  const id = s.batches[0].id;
+  const [{ id }] = s.batches;
   s = as(s, "production", "machine", {
     id,
     stage: "hologram",
@@ -79,8 +94,9 @@ test("machine registry: create, find, edit and deactivate without rewriting hist
     machineId: machine(s, "Holo A").id,
   });
   assert.throws(
-    () => as(s, "intake", "machine-create", { stage: "hologram", name: "holo a" }),
-    /already exists/,
+    () =>
+      as(s, "intake", "machine-create", { stage: "hologram", name: "holo a" }),
+    /already exists/u
   );
   const holo = machine(s, "Holo A");
   s = as(s, "intake", "machine-update", {
@@ -90,11 +106,18 @@ test("machine registry: create, find, edit and deactivate without rewriting hist
     expectedVersion: holo.version,
   });
   assert.equal(stageStep(s.batches[0], "hologram").machineName, "Holo A");
-  assert.equal(s.machines.find((m) => m.id === holo.id).history.at(-1).changes.name[1], "Hologram Line 1");
+  assert.equal(
+    s.machines.find((m) => m.id === holo.id).history.at(-1).changes.name[1],
+    "Hologram Line 1"
+  );
   const renamed = s.machines.find((m) => m.id === holo.id);
   assert.throws(
-    () => as(s, "production", "machine-deactivate", { id: holo.id, expectedVersion: renamed.version }),
-    /reason/,
+    () =>
+      as(s, "production", "machine-deactivate", {
+        id: holo.id,
+        expectedVersion: renamed.version,
+      }),
+    /reason/u
   );
   s = as(s, "production", "machine-deactivate", {
     id: holo.id,
@@ -114,21 +137,27 @@ test("machine registry: create, find, edit and deactivate without rewriting hist
         reason: "redo",
         machineId: holo.id,
       }),
-    /inactive/,
+    /inactive/u
   );
   assert.throws(
-    () => as(s, "production", "machine", { id, stage: "mixing", pic: "P", machineId: holo.id }),
-    /registered for Hologram machine/,
+    () =>
+      as(s, "production", "machine", {
+        id,
+        stage: "mixing",
+        pic: "P",
+        machineId: holo.id,
+      }),
+    /registered for Hologram machine/u
   );
   assert.throws(
     () => as(s, "packer", "machine-create", { stage: "mixing", name: "X" }),
-    /supervisor role|signed-in role|does not permit/,
+    /supervisor role|signed-in role|does not permit/u
   );
 });
 
 test("wrong-site machine and batch selections are denied", () => {
-  let s = withMachines();
-  const id = s.batches[0].id;
+  const s = withMachines();
+  const [{ id }] = s.batches;
   s.machines.push({
     id: "site-b-holo",
     siteId: "site-b",
@@ -148,11 +177,17 @@ test("wrong-site machine and batch selections are denied", () => {
         pic: "P",
         machineId: "site-b-holo",
       }),
-    /another site/,
+    /another site/u
   );
   assert.throws(
-    () => as(s, "production", "machine", { id, stage: "hologram", pic: "P", machineId: "nope" }),
-    /could not be found/,
+    () =>
+      as(s, "production", "machine", {
+        id,
+        stage: "hologram",
+        pic: "P",
+        machineId: "nope",
+      }),
+    /could not be found/u
   );
   assert.throws(
     () =>
@@ -161,18 +196,29 @@ test("wrong-site machine and batch selections are denied", () => {
         name: "Taken over",
         expectedVersion: 1,
       }),
-    /another site/,
+    /another site/u
   );
   assert.throws(
-    () => as(s, "intake", "stage-rework", { id, stage: "mixing", pic: "P", reason: "x" }, "site-b"),
-    /another site/,
+    () =>
+      as(
+        s,
+        "intake",
+        "stage-rework",
+        { id, stage: "mixing", pic: "P", reason: "x" },
+        "site-b"
+      ),
+    /another site/u
   );
 });
 
 test("concurrent edits from two screens conflict instead of overwriting", () => {
   let s = withMachines();
-  const id = s.batches[0].id;
-  s = as(s, "production", "machine", { id, stage: "hologram", pic: "Operator H" });
+  const [{ id }] = s.batches;
+  s = as(s, "production", "machine", {
+    id,
+    stage: "hologram",
+    pic: "Operator H",
+  });
   const opened = stageStep(s.batches[0], "hologram").version;
   // Production saves a PIC correction first...
   s = as(s, "production", "change-step-pic", {
@@ -194,8 +240,8 @@ test("concurrent edits from two screens conflict instead of overwriting", () => 
       reason: "Machine",
       expectedVersion: opened,
     });
-  } catch (e) {
-    conflict = e;
+  } catch (error) {
+    conflict = error;
   }
   assert.ok(conflict instanceof ConflictError);
   assert.equal(conflict.conflict.currentVersion, opened + 1);
@@ -210,14 +256,23 @@ test("concurrent edits from two screens conflict instead of overwriting", () => 
         machineId: machine(s, "Holo B").id,
         reason: "Machine",
       }),
-    /Reopen this record/,
+    /Reopen this record/u
   );
   // Machine master edits are version-protected too.
   const m = machine(s, "Holo B");
-  s = as(s, "production", "machine-update", { id: m.id, name: "Holo B2", expectedVersion: m.version });
+  s = as(s, "production", "machine-update", {
+    id: m.id,
+    name: "Holo B2",
+    expectedVersion: m.version,
+  });
   assert.throws(
-    () => as(s, "intake", "machine-update", { id: m.id, name: "Holo B3", expectedVersion: m.version }),
-    /changed by another entry/,
+    () =>
+      as(s, "intake", "machine-update", {
+        id: m.id,
+        name: "Holo B3",
+        expectedVersion: m.version,
+      }),
+    /changed by another entry/u
   );
 });
 
@@ -229,7 +284,7 @@ test("assignment, reassignment, handover, completion and correction are distinct
     date: "2026-09-30",
     pic_0: "Planned A",
   });
-  const id = s.batches[0].id;
+  const [{ id }] = s.batches;
   s = as(s, "intake", "change-step-pic", {
     id,
     stage: "mixing",
@@ -255,7 +310,7 @@ test("assignment, reassignment, handover, completion and correction are distinct
         pic: "Z",
         reason: "x",
       }),
-    /cannot be reassigned/,
+    /cannot be reassigned/u
   );
   s = as(s, "production", "change-step-pic", {
     id,
@@ -267,7 +322,7 @@ test("assignment, reassignment, handover, completion and correction are distinct
   const step = stageStep(s.batches[0], "mixing");
   assert.deepEqual(
     step.picHistory.map((h) => h.kind),
-    ["assignment", "reassignment", "handover", "correction"],
+    ["assignment", "reassignment", "handover", "correction"]
   );
   assert.equal(step.picHistory[2].effectiveAt, "2026-09-30T06:00:00.000Z");
   assert.equal(step.picHistory[1].recordedBy.role, "intake");
@@ -282,21 +337,22 @@ test("assignment, reassignment, handover, completion and correction are distinct
         pic: "X",
         reason: "x",
       }),
-    /sachet machine\/PIC records only/,
+    /sachet machine\/PIC records only/u
   );
 });
 
 test("post-transfer corrections keep custody and stock facts and are flagged as revised", () => {
   let s = withMachines();
-  const id = s.batches[0].id;
-  for (const stage of stages)
+  const [{ id }] = s.batches;
+  for (const stage of stages) {
     s = as(s, "production", "machine", {
       id,
       stage,
-      pic: "P-" + stage,
-      ...(stage === "hologram" ? { machineId: machine(s, "Holo A").id } : {}),
+      pic: `P-${stage}`,
+      ...(stage === "hologram" && { machineId: machine(s, "Holo A").id }),
       occurredAt: "2026-09-30T09:00",
     });
+  }
   s = as(s, "production", "transfer", { id, pic: "Factory SV" });
   s = as(s, "intake", "receive-ady", { batchId: id, pic: "Receiver" });
   s = as(s, "intake", "stock-in-ady", {
@@ -341,16 +397,22 @@ test("post-transfer corrections keep custody and stock facts and are flagged as 
     expectedVersion: stageStep(next.batches[0], "mixing").version,
   });
   assert.equal(snapshot(next), before);
-  assert.equal(available(next, next.cartons.find((c) => c.id === carton.id)), 40);
+  assert.equal(
+    available(
+      next,
+      next.cartons.find((c) => c.id === carton.id)
+    ),
+    40
+  );
   assert.deepEqual(
     next.batches[0].revisions.map((r) => [r.stage, r.field]),
     [
       ["hologram", "machine"],
       ["wrapping", "pic"],
       ["mixing", "occurredAt"],
-    ],
+    ]
   );
-  assert.match(next.events[0].detail, /revised after transfer/);
+  assert.match(next.events[0].detail, /revised after transfer/u);
   // Corrections may not move a stage after the transfer it preceded.
   assert.throws(
     () =>
@@ -362,7 +424,7 @@ test("post-transfer corrections keep custody and stock facts and are flagged as 
         reason: "x",
         expectedVersion: stageStep(next.batches[0], "mixing").version,
       }),
-    /future|after the batch was sent/,
+    /future|after the batch was sent/u
   );
   // Handover and rework stay closed after transfer; scope stays within batch records.
   assert.throws(
@@ -375,11 +437,17 @@ test("post-transfer corrections keep custody and stock facts and are flagged as 
         effectiveAt: "2026-09-30T08:00",
         reason: "x",
       }),
-    /already transferred/,
+    /already transferred/u
   );
   assert.throws(
-    () => as(next, "production", "stage-rework", { id, stage: "mixing", pic: "Q", reason: "x" }),
-    /still in production/,
+    () =>
+      as(next, "production", "stage-rework", {
+        id,
+        stage: "mixing",
+        pic: "Q",
+        reason: "x",
+      }),
+    /still in production/u
   );
   assert.deepEqual(outOfScopeKeys("stage-correct", s, next), []);
 });

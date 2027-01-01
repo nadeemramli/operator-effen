@@ -1,15 +1,17 @@
-import { sameOrigin } from "@/lib/request-origin";
 import { cookies } from "next/headers";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { sameOrigin } from "@/lib/request-origin";
 import { resolveAccess, supabaseServer } from "@/lib/supabase/server";
 import { SESSION_ONLY_COOKIE } from "@/lib/supabase/remember";
 
-export async function POST(request: NextRequest) {
-  if (!sameOrigin(request))
+export const POST = async (request: NextRequest) => {
+  if (!sameOrigin(request)) {
     return NextResponse.json(
       { error: "Request not allowed." },
-      { status: 403 },
+      { status: 403 }
     );
+  }
   const input = await request.json().catch(() => null);
   if (
     !input ||
@@ -18,13 +20,14 @@ export async function POST(request: NextRequest) {
     input.username.length > 254 ||
     input.password.length > 200 ||
     (input.remember !== undefined && typeof input.remember !== "boolean")
-  )
+  ) {
     return NextResponse.json(
       { error: "Enter your test username and password." },
-      { status: 400 },
+      { status: 400 }
     );
-  const remember = input.remember === true;
-  const db = await supabaseServer(!remember);
+  }
+  const isRemember = input.remember === true;
+  const db = await supabaseServer(!isRemember);
   const { data, error } = await db.auth.signInWithPassword({
     email: input.username.trim().toLowerCase(),
     password: input.password,
@@ -32,9 +35,10 @@ export async function POST(request: NextRequest) {
   // Sign-in requires an active workspace membership or the fictional preview flag.
   const access = error ? null : await resolveAccess(db);
   if (error || access?.status !== 200) {
-    if (data.session) await db.auth.signOut({ scope: "local" });
-    // Only a caller who already proved the password learns why access was refused,
-    // so these reasons do not reveal which accounts exist.
+    if (data.session) {
+      await db.auth.signOut({ scope: "local" });
+    }
+    // Only a caller who already proved the password learns why access was refused, so these reasons do not reveal which accounts exist.
     const [reason, status] = error
       ? error.status === 429
         ? (["rate-limited", 429] as const)
@@ -46,20 +50,22 @@ export async function POST(request: NextRequest) {
         : (["unavailable", 503] as const);
     return NextResponse.json(
       { error: "Sign-in was not completed.", reason },
-      { status },
+      { status }
     );
   }
   const jar = await cookies();
-  if (remember) jar.delete(SESSION_ONLY_COOKIE);
-  else
+  if (isRemember) {
+    jar.delete(SESSION_ONLY_COOKIE);
+  } else {
     jar.set(SESSION_ONLY_COOKIE, "1", {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/",
     });
+  }
   return NextResponse.json(
     { ok: true },
-    { headers: { "Cache-Control": "no-store" } },
+    { headers: { "Cache-Control": "no-store" } }
   );
-}
+};

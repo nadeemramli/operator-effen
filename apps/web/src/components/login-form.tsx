@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -12,25 +12,29 @@ import {
   ShieldCheck,
   LoaderCircle,
 } from "lucide-react";
+import type { SubmitEvent } from "react";
+import { errorMessage } from "@/lib/error-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function LoginForm({
+export const LoginForm = ({
   expired = false,
   next = "/",
 }: {
-  expired?: boolean;
-  /** Where to go after sign-in; already checked by the server to be a path on this site. */
-  next?: string;
-}) {
+  readonly expired?: boolean;
+  /**
+   * Where to go after sign-in; already checked by the server to be a path on this site.
+   */
+  readonly next?: string;
+}) => {
   const router = useRouter();
   const [lang, setLang] = useState<"en" | "ms">("en");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reveal, setReveal] = useState(false);
   const t = (en: string, ms: string) => (lang === "ms" ? ms : en);
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
     setError("");
@@ -52,36 +56,36 @@ export function LoginForm({
           reason === "no-access"
             ? t(
                 "Your password is correct, but this account has not been given Operator access yet. Ask Nadeem to enable it.",
-                "Kata laluan anda betul, tetapi akaun ini belum diberi akses Operator. Minta Nadeem mengaktifkannya.",
+                "Kata laluan anda betul, tetapi akaun ini belum diberi akses Operator. Minta Nadeem mengaktifkannya."
               )
             : reason === "unconfirmed"
               ? t(
                   "This account's email address has not been confirmed yet. Ask Nadeem to confirm it.",
-                  "Alamat e-mel akaun ini belum disahkan. Minta Nadeem mengesahkannya.",
+                  "Alamat e-mel akaun ini belum disahkan. Minta Nadeem mengesahkannya."
                 )
               : reason === "rate-limited"
                 ? t(
                     "Too many attempts. Wait a minute, then try again.",
-                    "Terlalu banyak cubaan. Tunggu seminit, kemudian cuba lagi.",
+                    "Terlalu banyak cubaan. Tunggu seminit, kemudian cuba lagi."
                   )
                 : reason === "unavailable"
                   ? t(
                       "Operator could not check your access right now. Please try again shortly.",
-                      "Operator tidak dapat menyemak akses anda sekarang. Sila cuba sebentar lagi.",
+                      "Operator tidak dapat menyemak akses anda sekarang. Sila cuba sebentar lagi."
                     )
                   : t(
                       "The username or password is incorrect. Please try again.",
-                      "Nama pengguna atau kata laluan tidak betul. Sila cuba lagi.",
-                    ),
+                      "Nama pengguna atau kata laluan tidak betul. Sila cuba lagi."
+                    )
         );
       }
       router.replace(next);
       router.refresh();
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Unable to sign in.");
+      setError(errorMessage(error, "Unable to sign in."));
       setBusy(false);
     }
-  }
+  };
   return (
     <main className="login-layout">
       <section className="login-story">
@@ -107,7 +111,7 @@ export function LoginForm({
           <p>
             {t(
               "From the factory floor to the customer's door. A shared workspace for the people behind every EFFEN product.",
-              "Dari kilang ke pintu pelanggan. Ruang kerja bersama untuk pasukan di sebalik setiap produk EFFEN.",
+              "Dari kilang ke pintu pelanggan. Ruang kerja bersama untuk pasukan di sebalik setiap produk EFFEN."
             )}
           </p>
           <div className="login-flow">
@@ -126,11 +130,11 @@ export function LoginForm({
             ))}
           </div>
         </div>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-muted-foreground text-xs">
           EFFEN Group ·{" "}
           {t(
             "Operations, with accountability.",
-            "Operasi dengan tanggungjawab.",
+            "Operasi dengan tanggungjawab."
           )}
         </p>
       </section>
@@ -147,22 +151,20 @@ export function LoginForm({
           <p className="text-muted-foreground">
             {t(
               "Sign in with your own Operator account.",
-              "Log masuk dengan akaun Operator anda sendiri.",
+              "Log masuk dengan akaun Operator anda sendiri."
             )}
           </p>
-          {expired && (
+          {!!expired && (
             <div className="save-notice mt-6" role="status">
               {t(
                 "Your session ended. Sign in again; any unsaved entry is kept on this device and can be resubmitted.",
-                "Sesi anda tamat. Log masuk semula; entri yang belum disimpan kekal pada peranti ini dan boleh dihantar semula.",
+                "Sesi anda tamat. Log masuk semula; entri yang belum disimpan kekal pada peranti ini dan boleh dihantar semula."
               )}
             </div>
           )}
-          <form onSubmit={submit} className="space-y-5 mt-8">
+          <form onSubmit={submit} className="mt-8 space-y-5">
             <div className="space-y-2">
-              <Label htmlFor="username">
-                {t("Work email", "E-mel kerja")}
-              </Label>
+              <Label htmlFor="username">{t("Work email", "E-mel kerja")}</Label>
               <Input
                 id="username"
                 name="username"
@@ -213,19 +215,19 @@ export function LoginForm({
                 <small>
                   {t(
                     "On your own device only. Leave unticked on shared devices; you will be signed out when the browser closes.",
-                    "Pada peranti anda sendiri sahaja. Biarkan kosong pada peranti dikongsi; anda akan dilog keluar apabila pelayar ditutup.",
+                    "Pada peranti anda sendiri sahaja. Biarkan kosong pada peranti dikongsi; anda akan dilog keluar apabila pelayar ditutup."
                   )}
                 </small>
               </span>
             </label>
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
+            {!!error && (
+              <p role="alert" className="text-destructive text-sm">
                 {error}
               </p>
             )}
             <Button
               type="submit"
-              className="action-primary w-full h-11"
+              className="action-primary h-11 w-full"
               disabled={busy}
             >
               {busy ? <LoaderCircle className="animate-spin" /> : null}
@@ -240,7 +242,7 @@ export function LoginForm({
             <p>
               {t(
                 "Live operations. What you can see and record follows your role. Ask Nadeem if your role is wrong or you need a password reset.",
-                "Operasi sebenar. Apa yang anda boleh lihat dan rekod mengikut peranan anda. Hubungi Nadeem jika peranan anda salah atau anda perlu tetapkan semula kata laluan.",
+                "Operasi sebenar. Apa yang anda boleh lihat dan rekod mengikut peranan anda. Hubungi Nadeem jika peranan anda salah atau anda perlu tetapkan semula kata laluan."
               )}
             </p>
           </div>
@@ -248,4 +250,4 @@ export function LoginForm({
       </section>
     </main>
   );
-}
+};

@@ -9,14 +9,14 @@ import {
   ConflictError,
   createDraft,
   isCalendarDate,
-} from "../apps/web/src/lib/draft.ts";
-import { effectiveCapabilities } from "../apps/web/src/lib/access.ts";
+} from "@operator/web/src/lib/draft.ts";
+import { effectiveCapabilities } from "@operator/web/src/lib/access.ts";
 
 const member = (role) => ({
   kind: "member",
   role,
-  name: "SV " + role,
-  userId: "u-" + role,
+  name: `SV ${role}`,
+  userId: `u-${role}`,
   siteId: "site-a",
 });
 const run = (s, type, input, role = "production") =>
@@ -29,32 +29,35 @@ const run = (s, type, input, role = "production") =>
   });
 const byCode = (s, code) => s.batches.find((b) => b.code === code);
 
-/** The reported case: a fully recorded bottle batch, nothing sent to fulfilment yet. */
-function recordedBottle(code = "CN0028") {
+/**
+ * The reported case: a fully recorded bottle batch, nothing sent to fulfilment yet.
+ */
+const recordedBottle = () => {
   let s = run(createDraft(), "batch", {
     product: "cav",
-    code,
+    code: "CN0028",
     date: "2026-10-15",
     target: 887,
   });
-  const id = byCode(s, code).id;
-  for (let step = 0; step < 4; step++)
+  const { id } = byCode(s, "CN0028");
+  for (let step = 0; step < 4; step += 1) {
     s = run(s, "step", {
       id,
       step,
-      pic: "PIC " + step,
-      ...(step === 3 ? { qty: 887, qc: "pass" } : {}),
+      pic: `PIC ${step}`,
+      ...(step === 3 && { qty: 887, qc: "pass" }),
     });
+  }
   return { s, id };
-}
-function plannedSachet(code = "ADY-MISTAKE") {
+};
+const plannedSachet = () => {
   const s = run(createDraft(), "batch", {
     product: "ady",
-    code,
+    code: "ADY-MISTAKE",
     date: "2026-10-14",
   });
-  return { s, id: byCode(s, code).id };
-}
+  return { s, id: byCode(s, "ADY-MISTAKE").id };
+};
 
 test("a recorded but unsent bottle batch is cancelled, never deleted, with reason, PIC and audit entry", () => {
   const { s, id } = recordedBottle();
@@ -69,30 +72,45 @@ test("a recorded but unsent bottle batch is cancelled, never deleted, with reaso
     expectedVersion: before.version ?? 0,
   });
   const b = byCode(next, "CN0028");
-  assert.equal(next.batches.length, s.batches.length, "the batch stays in the records");
+  assert.equal(
+    next.batches.length,
+    s.batches.length,
+    "the batch stays in the records"
+  );
   assert.equal(b.cancelled.reason, "Recorded with the wrong date");
   assert.equal(b.cancelled.pic, "Supervisor A");
   assert.equal(b.cancelled.recordedBy.userId, "u-production");
   assert.ok(b.cancelled.at);
-  assert.deepEqual(b.steps, before.steps, "recorded steps are kept for history");
+  assert.deepEqual(
+    b.steps,
+    before.steps,
+    "recorded steps are kept for history"
+  );
   assert.equal(b.version, (before.version ?? 0) + 1);
   assert.equal(next.events[0].action, "Batch cancelled");
   assert.equal(next.events[0].entity, id);
-  assert.match(next.events[0].detail, /CN0028 .*Supervisor A .*wrong date/);
+  assert.match(next.events[0].detail, /CN0028 .*Supervisor A .*wrong date/u);
   assert.equal(next.events[0].recorder.userId, "u-production");
   assert.equal(batchLock(next, b), "cancelled");
 });
 
 test("cancelling needs a reason and a PIC, the production supervisor, and happens once", () => {
   const { s, id } = recordedBottle();
-  assert.throws(() => run(s, "batch-cancel", { id, pic: "Supervisor A" }), /reason/);
-  assert.throws(() => run(s, "batch-cancel", { id, reason: "Mistake" }), /pic/);
-  for (const role of ["intake", "outbound", "admin", "management"])
+  assert.throws(
+    () => run(s, "batch-cancel", { id, pic: "Supervisor A" }),
+    /reason/u
+  );
+  assert.throws(
+    () => run(s, "batch-cancel", { id, reason: "Mistake" }),
+    /pic/u
+  );
+  for (const role of ["intake", "outbound", "admin", "management"]) {
     assert.throws(
       () => run(s, "batch-cancel", { id, reason: "Mistake", pic: "X" }, role),
-      /does not permit/,
-      role,
+      /does not permit/u,
+      role
     );
+  }
   // The fictional preview names the responsible role instead.
   assert.throws(
     () =>
@@ -101,17 +119,23 @@ test("cancelling needs a reason and a PIC, the production supervisor, and happen
         role: "intake",
         input: { id, reason: "Mistake", pic: "X" },
       }),
-    /Production supervisor/,
+    /Production supervisor/u
   );
   const cancelled = run(s, "batch-cancel", { id, reason: "Mistake", pic: "X" });
   assert.throws(
     () => run(cancelled, "batch-cancel", { id, reason: "Again", pic: "X" }),
-    /already cancelled/,
+    /already cancelled/u
   );
   // A stale form (someone changed the batch after it was opened) is a record conflict.
   assert.throws(
-    () => run(s, "batch-cancel", { id, reason: "Mistake", pic: "X", expectedVersion: 7 }),
-    ConflictError,
+    () =>
+      run(s, "batch-cancel", {
+        id,
+        reason: "Mistake",
+        pic: "X",
+        expectedVersion: 7,
+      }),
+    ConflictError
   );
 });
 
@@ -120,18 +144,29 @@ test("a batch that left the factory or has warehouse records cannot be cancelled
   const sent = run(s, "transfer", { id, qty: 100, pic: "F" });
   assert.throws(
     () => run(sent, "batch-cancel", { id, reason: "Mistake", pic: "X" }),
-    /already been sent to fulfilment\. It can no longer be cancelled/,
+    /already been sent to fulfilment\. It can no longer be cancelled/u
   );
   // Sachet batches leave the factory when they are sent to the warehouse.
   let { s: sachet, id: sachetId } = plannedSachet();
-  for (const stage of ["mixing", "filling"])
+  for (const stage of ["mixing", "filling"]) {
     sachet = run(sachet, "machine", { id: sachetId, stage, pic: "P" });
+  }
   sachet = run(sachet, "transfer", { id: sachetId, pic: "F" });
   assert.throws(
-    () => run(sachet, "batch-cancel", { id: sachetId, reason: "Mistake", pic: "X" }),
-    /sent to the warehouse/,
+    () =>
+      run(sachet, "batch-cancel", {
+        id: sachetId,
+        reason: "Mistake",
+        pic: "X",
+      }),
+    /sent to the warehouse/u
   );
-  sachet = run(sachet, "receive-ady", { batchId: sachetId, pic: "R" }, "intake");
+  sachet = run(
+    sachet,
+    "receive-ady",
+    { batchId: sachetId, pic: "R" },
+    "intake"
+  );
   assert.throws(
     () =>
       run(sachet, "batch-correct", {
@@ -141,7 +176,7 @@ test("a batch that left the factory or has warehouse records cannot be cancelled
         reason: "x",
         pic: "X",
       }),
-    /sent to the warehouse\. Its work date can no longer be corrected/,
+    /sent to the warehouse\. Its work date can no longer be corrected/u
   );
   // Any stock carton recorded against the batch (for example older data) also blocks it.
   const carton = structuredClone(s);
@@ -158,7 +193,7 @@ test("a batch that left the factory or has warehouse records cannot be cancelled
   });
   assert.throws(
     () => run(carton, "batch-cancel", { id, reason: "Mistake", pic: "X" }),
-    /warehouse receipts or stock cartons/,
+    /warehouse receipts or stock cartons/u
   );
 });
 
@@ -173,9 +208,12 @@ test("a cancelled batch is refused by every command that records against it", ()
   const openId = byCode(open, "GLY-OPEN").id;
   let c = run(open, "batch-cancel", { id, reason: "Mistake", pic: "X" });
   c = run(c, "batch-cancel", { id: openId, reason: "Planned twice", pic: "X" });
-  const refused = /was cancelled/;
+  const refused = /was cancelled/u;
   assert.throws(() => run(c, "transfer", { id, qty: 1, pic: "F" }), refused);
-  assert.throws(() => run(c, "step", { id: openId, step: 0, pic: "P" }), refused);
+  assert.throws(
+    () => run(c, "step", { id: openId, step: 0, pic: "P" }),
+    refused
+  );
   assert.throws(
     () =>
       run(c, "change-step-pic", {
@@ -185,7 +223,7 @@ test("a cancelled batch is refused by every command that records against it", ()
         pic: "Q",
         reason: "x",
       }),
-    refused,
+    refused
   );
   assert.throws(
     () =>
@@ -196,19 +234,27 @@ test("a cancelled batch is refused by every command that records against it", ()
         reason: "x",
         pic: "X",
       }),
-    /cancelled\. Its record can no longer be changed/,
+    /cancelled\. Its record can no longer be changed/u
   );
   assert.throws(
-    () => run(c, "receive", { batchId: id, qty: 1, rack: "A", pic: "R" }, "intake"),
-    refused,
+    () =>
+      run(c, "receive", { batchId: id, qty: 1, rack: "A", pic: "R" }, "intake"),
+    refused
   );
   let { s: sachet, id: sachetId } = plannedSachet();
-  sachet = run(sachet, "batch-cancel", { id: sachetId, reason: "Mistake", pic: "X" });
+  sachet = run(sachet, "batch-cancel", {
+    id: sachetId,
+    reason: "Mistake",
+    pic: "X",
+  });
   assert.throws(
     () => run(sachet, "machine", { id: sachetId, stage: "mixing", pic: "P" }),
-    refused,
+    refused
   );
-  assert.throws(() => run(sachet, "transfer", { id: sachetId, pic: "F" }), refused);
+  assert.throws(
+    () => run(sachet, "transfer", { id: sachetId, pic: "F" }),
+    refused
+  );
   assert.throws(
     () =>
       run(sachet, "stage-rework", {
@@ -217,11 +263,11 @@ test("a cancelled batch is refused by every command that records against it", ()
         pic: "P",
         reason: "x",
       }),
-    refused,
+    refused
   );
   assert.throws(
     () => run(sachet, "receive-ady", { batchId: sachetId, pic: "R" }, "intake"),
-    refused,
+    refused
   );
 });
 
@@ -230,8 +276,13 @@ test("the batch number of a cancelled batch stays reserved", () => {
   const c = run(s, "batch-cancel", { id, reason: "Mistake", pic: "X" });
   assert.throws(
     () =>
-      run(c, "batch", { product: "cav", code: "cn0028", date: "2026-10-16", target: 887 }),
-    /cancelled batch and stays reserved/,
+      run(c, "batch", {
+        product: "cav",
+        code: "cn0028",
+        date: "2026-10-16",
+        target: 887,
+      }),
+    /cancelled batch and stays reserved/u
   );
   const next = run(c, "batch", {
     product: "cav",
@@ -258,7 +309,7 @@ test("the work date is corrected with a reason and PIC, keeping every recorded s
   assert.deepEqual(b.steps, before.steps);
   assert.equal(b.actual, 887);
   assert.equal(b.corrections.length, 1);
-  const { id: correctionId, at, recordedBy, ...correction } = b.corrections[0];
+  const [{ id: correctionId, at, recordedBy, ...correction }] = b.corrections;
   assert.ok(correctionId && at);
   assert.deepEqual(correction, {
     field: "date",
@@ -270,7 +321,7 @@ test("the work date is corrected with a reason and PIC, keeping every recorded s
   assert.equal(recordedBy.userId, "u-production");
   assert.equal(b.revisions, undefined, "not a revision after transfer");
   assert.equal(next.events[0].action, "Batch date corrected");
-  assert.match(next.events[0].detail, /2026-10-15 → 2026-10-16/);
+  assert.match(next.events[0].detail, /2026-10-15 → 2026-10-16/u);
   // A second correction is appended, never replacing the first.
   const again = run(next, "batch-correct", {
     id,
@@ -281,7 +332,7 @@ test("the work date is corrected with a reason and PIC, keeping every recorded s
   });
   assert.deepEqual(
     byCode(again, "CN0028").corrections.map((c) => c.to),
-    ["2026-10-16", "2026-10-15"],
+    ["2026-10-16", "2026-10-15"]
   );
   // Still in the factory: it can be sent afterwards as usual.
   const sent = run(next, "transfer", { id, qty: 887, pic: "F" });
@@ -295,35 +346,46 @@ test("the work date is corrected with a reason and PIC, keeping every recorded s
         reason: "x",
         pic: "X",
       }),
-    /already been sent to fulfilment\. Its work date can no longer be corrected/,
+    /already been sent to fulfilment\. Its work date can no longer be corrected/u
   );
 });
 
 test("date corrections are validated", () => {
   const { s, id } = recordedBottle();
   const input = { id, field: "date", reason: "Wrong date", pic: "X" };
-  for (const date of ["2026-02-30", "16/10/2026", "2026-10-16T08:00", "tomorrow"])
-    assert.throws(() => run(s, "batch-correct", { ...input, date }), /calendar date/, date);
-  assert.throws(() => run(s, "batch-correct", { ...input, date: "" }), /date/);
+  for (const date of [
+    "2026-02-30",
+    "16/10/2026",
+    "2026-10-16T08:00",
+    "tomorrow",
+  ]) {
+    assert.throws(
+      () => run(s, "batch-correct", { ...input, date }),
+      /calendar date/u,
+      date
+    );
+  }
+  assert.throws(() => run(s, "batch-correct", { ...input, date: "" }), /date/u);
   assert.throws(
     () => run(s, "batch-correct", { ...input, date: "2026-10-15" }),
-    /different work date/,
+    /different work date/u
   );
   assert.throws(
-    () => run(s, "batch-correct", { ...input, field: "code", date: "2026-10-16" }),
-    /work date/,
+    () =>
+      run(s, "batch-correct", { ...input, field: "code", date: "2026-10-16" }),
+    /work date/u
   );
   assert.throws(
     () => run(s, "batch-correct", { ...input, date: "2026-10-16", reason: "" }),
-    /reason/,
+    /reason/u
   );
   assert.throws(
     () => run(s, "batch-correct", { ...input, date: "2026-10-16", pic: "" }),
-    /pic/,
+    /pic/u
   );
   assert.throws(
     () => run(s, "batch-correct", { ...input, date: "2026-10-16" }, "intake"),
-    /does not permit/,
+    /does not permit/u
   );
   // Recorded actual times stay on or after the work date.
   let { s: sachet, id: sachetId } = plannedSachet();
@@ -336,9 +398,12 @@ test("date corrections are validated", () => {
   const sachetInput = { id: sachetId, field: "date", reason: "x", pic: "X" };
   assert.throws(
     () => run(sachet, "batch-correct", { ...sachetInput, date: "2026-10-15" }),
-    /cannot be after work already recorded on 2026-10-14/,
+    /cannot be after work already recorded on 2026-10-14/u
   );
-  const earlier = run(sachet, "batch-correct", { ...sachetInput, date: "2026-10-13" });
+  const earlier = run(sachet, "batch-correct", {
+    ...sachetInput,
+    date: "2026-10-13",
+  });
   assert.equal(byCode(earlier, "ADY-MISTAKE").date, "2026-10-13");
   assert.equal(isCalendarDate("2028-02-29"), true);
   assert.equal(isCalendarDate("2027-02-29"), false);
@@ -349,7 +414,7 @@ test("a supervisor of another site cannot cancel or correct this site's batch", 
   s.batches.find((x) => x.id === id).siteId = "site-b";
   assert.throws(
     () => run(s, "batch-cancel", { id, reason: "Mistake", pic: "X" }),
-    /another site/,
+    /another site/u
   );
   assert.throws(
     () =>
@@ -360,6 +425,6 @@ test("a supervisor of another site cannot cancel or correct this site's batch", 
         reason: "x",
         pic: "X",
       }),
-    /another site/,
+    /another site/u
   );
 });

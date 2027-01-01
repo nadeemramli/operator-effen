@@ -6,11 +6,12 @@ import {
   dailyTally,
   orderIssued,
   available,
-} from "../apps/web/src/lib/draft.ts";
+} from "@operator/web/src/lib/draft.ts";
+
 const run = (s, type, input, role = "outbound") =>
   applyCommand(s, { type, input, role });
 const date = "2026-09-24";
-function fixture() {
+const fixture = () => {
   let s = createDraft();
   s.orders = [];
   s.issues = [];
@@ -31,7 +32,7 @@ function fixture() {
     pic: "Supervisor",
   });
   return s;
-}
+};
 test("100 required, 98 supervisor count and 98 packed remain independent with an AWB-level mismatch", () => {
   let s = fixture();
   const ids = s.orders.map((o) => o.id);
@@ -43,7 +44,7 @@ test("100 required, 98 supervisor count and 98 packed remain independent with an
         counted: 98,
         pic: "Supervisor",
       }),
-    /note/,
+    /note/u
   );
   s = run(s, "sort-count", {
     date,
@@ -70,36 +71,26 @@ test("100 required, 98 supervisor count and 98 packed remain independent with an
   });
   assert.throws(
     () =>
-      run(
-        s,
-        "pack",
-        { id: ids[0], pic: "Sample Packer B", actual: 50, labelPic: "X" },
-        "outbound",
-      ),
-    /assigned packer/,
+      run(s, "pack", {
+        id: ids[0],
+        pic: "Sample Packer B",
+        actual: 50,
+        labelPic: "X",
+      }),
+    /assigned packer/u
   );
-  s = run(
-    s,
-    "pack",
-    {
-      id: ids[0],
-      pic: "Sample Packer A",
-      actual: 50,
-      labelPic: "Sample Packer A",
-    },
-    "outbound",
-  );
-  s = run(
-    s,
-    "pack",
-    {
-      id: ids[1],
-      pic: "Sample Packer B",
-      actual: 48,
-      labelPic: "Sample Packer B",
-    },
-    "outbound",
-  );
+  s = run(s, "pack", {
+    id: ids[0],
+    pic: "Sample Packer A",
+    actual: 50,
+    labelPic: "Sample Packer A",
+  });
+  s = run(s, "pack", {
+    id: ids[1],
+    pic: "Sample Packer B",
+    actual: 48,
+    labelPic: "Sample Packer B",
+  });
   const t = dailyTally(s, date).find((t) => t.product === "cav");
   assert.deepEqual(
     [
@@ -111,16 +102,16 @@ test("100 required, 98 supervisor count and 98 packed remain independent with an
       t.mismatched,
       t.stale,
     ],
-    [100, 98, 98, 98, 0, 1, false],
+    [100, 98, 98, 98, 0, 1, false]
   );
   assert.equal(orderIssued(s, s.orders[0], "cav"), 50);
   assert.equal(orderIssued(s, s.orders[1], "cav"), 48);
   assert.equal(
     available(
       s,
-      s.cartons.find((c) => c.id === "c-cav"),
+      s.cartons.find((c) => c.id === "c-cav")
     ),
-    22,
+    22
   );
   assert.equal(s.orders[1].originalExpected, 50);
 });
@@ -152,7 +143,7 @@ test("late reviewed orders invalidate the count; recount history and missing dec
         packer: "Sample Packer A",
         pic: "Supervisor",
       }),
-    /current supervisor count/,
+    /current supervisor count/u
   );
   s = run(s, "sort-count", {
     date,
@@ -183,7 +174,7 @@ test("bulk issue is atomic, conserves stock and cannot over-allocate selected de
         qty: 101,
         pic: "Supervisor",
       }),
-    /remaining demand/,
+    /remaining demand/u
   );
   assert.throws(
     () =>
@@ -193,7 +184,7 @@ test("bulk issue is atomic, conserves stock and cannot over-allocate selected de
         qty: 1,
         pic: "Supervisor",
       }),
-    /Select reviewed/,
+    /Select reviewed/u
   );
   assert.throws(
     () =>
@@ -203,7 +194,7 @@ test("bulk issue is atomic, conserves stock and cannot over-allocate selected de
         qty: 1,
         pic: "Supervisor",
       }),
-    /distinct/,
+    /distinct/u
   );
   assert.equal(s.issues.length, 0);
   s = run(s, "issue-orders", {
@@ -220,7 +211,7 @@ test("bulk issue is atomic, conserves stock and cannot over-allocate selected de
         qty: 1,
         pic: "Supervisor",
       }),
-    /remaining demand/,
+    /remaining demand/u
   );
 });
 test("manual entry normalizes duplicate scans and allows pending review edits without creating stock", () => {
@@ -233,11 +224,11 @@ test("manual entry normalizes duplicate scans and allows pending review edits wi
     expected: 2,
     date,
   });
-  const id = s.orders[0].id;
+  const [{ id }] = s.orders;
   assert.equal(s.orders[0].awb, "TEST-NEW");
   assert.equal(
     dailyTally(s, date).find((t) => t.product === "ady").expected,
-    0,
+    0
   );
   assert.throws(
     () =>
@@ -249,11 +240,11 @@ test("manual entry normalizes duplicate scans and allows pending review edits wi
         expected: 2,
         date,
       }),
-    /already/,
+    /already/u
   );
   assert.throws(
     () => run(s, "print-orders", { ids: [id], pic: "X" }),
-    /reviewed/,
+    /reviewed/u
   );
   s = run(
     s,
@@ -267,17 +258,17 @@ test("manual entry normalizes duplicate scans and allows pending review edits wi
       expected: 3,
       date,
     },
-    "admin",
+    "admin"
   );
   s = run(s, "review-order", { id, pic: "Reviewer" }, "admin");
   assert.equal(
     dailyTally(s, date).find((t) => t.product === "ady").expected,
-    3,
+    3
   );
   assert.equal(s.issues.length, 0);
   assert.throws(
     () => run(s, "edit-order", { id }, "admin"),
-    /supervisor correction/,
+    /supervisor correction/u
   );
 });
 test("carry-over retains issued stock and assignment; historical checkpoint is flagged", () => {
@@ -317,29 +308,36 @@ test("role, count and assignment gates remain enforced without a printing gate",
   const ids = s.orders.map((o) => o.id);
   assert.throws(
     () => run(s, "assign-orders", { ids, packer: "Sample Packer A", pic: "X" }),
-    /current supervisor count/,
+    /current supervisor count/u
   );
   assert.throws(
     () =>
-      run(
-        s,
-        "pack",
-        { id: ids[0], pic: "Sample Packer A", actual: 50, labelPic: "X" },
-        "outbound",
-      ),
-    /assigned packer/,
+      run(s, "pack", {
+        id: ids[0],
+        pic: "Sample Packer A",
+        actual: 50,
+        labelPic: "X",
+      }),
+    /assigned packer/u
   );
-  for (const role of ["admin", "packer", "production", "intake", "management"])
+  for (const role of [
+    "admin",
+    "packer",
+    "production",
+    "intake",
+    "management",
+  ]) {
     assert.throws(
       () =>
         run(
           s,
           "sort-count",
           { date, product: "cav", counted: 100, pic: "X" },
-          role,
+          role
         ),
-      /supervisor/,
+      /supervisor/u
     );
+  }
   s.orders[0].printed = false;
   s = run(s, "sort-count", { date, product: "cav", counted: 100, pic: "X" });
   s = run(s, "assign-orders", { ids, packer: "Sample Packer A", pic: "X" });
@@ -350,7 +348,7 @@ test("opposite AWB variances do not disappear when total packed matches demand",
   const s = fixture();
   s.orders[0].actual = 49;
   s.orders[1].actual = 51;
-  const t = dailyTally(s, date)[0];
+  const [t] = dailyTally(s, date);
   assert.equal(t.packed, t.expected);
   assert.equal(t.mismatched, 2);
 });
@@ -375,7 +373,7 @@ test("future staff assignments use stable profile IDs and require a packer role"
         packer: "staff-supervisor-1",
         pic: "staff-supervisor-1",
       }),
-    /packer profile/,
+    /packer profile/u
   );
   s = run(s, "assign-orders", {
     ids,
@@ -384,56 +382,81 @@ test("future staff assignments use stable profile IDs and require a packer role"
   });
   assert.throws(
     () =>
-      run(
-        s,
-        "pack",
-        {
-          id: ids[0],
-          actual: 50,
-          pic: "Same display name",
-          labelPic: "staff-packer-1",
-        },
-        "outbound",
-      ),
-    /packer's profile/,
+      run(s, "pack", {
+        id: ids[0],
+        actual: 50,
+        pic: "Same display name",
+        labelPic: "staff-packer-1",
+      }),
+    /packer's profile/u
   );
-  s = run(
-    s,
-    "pack",
-    {
-      id: ids[0],
-      actual: 50,
-      pic: "staff-packer-1",
-      labelPic: "staff-packer-1",
-    },
-    "outbound",
-  );
+  s = run(s, "pack", {
+    id: ids[0],
+    actual: 50,
+    pic: "staff-packer-1",
+    labelPic: "staff-packer-1",
+  });
   assert.equal(s.orders[0].packer, "staff-packer-1");
 });
 
 // WP5: the daily tally's inventory block, derived from stock movements by Malaysia day.
 test("daily inventory assigns movements to Malaysia days and closes on the rack balance", async () => {
-  const { dailyInventory, available, applyCommand, createDraft, today } = await import(
-    "../apps/web/src/lib/draft.ts"
-  );
+  const { dailyInventory, available, applyCommand, createDraft, today } =
+    await import("@operator/web/src/lib/draft.ts");
   let s = createDraft();
   const cav = s.cartons.find((c) => c.id === "c-cav");
   // Put every existing cav movement on a known earlier day.
   cav.at = "2026-10-01T02:00:00.000Z";
-  for (const i of s.issues) if (i.cartonId === cav.id) i.at = "2026-10-01T03:00:00.000Z";
-  const issuedBefore = s.issues.filter((i) => i.cartonId === cav.id).reduce((n, i) => n + i.qty, 0);
+  for (const i of s.issues) {
+    if (i.cartonId === cav.id) {
+      i.at = "2026-10-01T03:00:00.000Z";
+    }
+  }
+  const issuedBefore = s.issues
+    .filter((i) => i.cartonId === cav.id)
+    .reduce((n, i) => n + i.qty, 0);
   // 23:59 MYT on 2 Oct is still 2 Oct; 00:00 MYT on 3 Oct is the next day.
   s.issues.push(
-    { id: "late", cartonId: cav.id, orderId: "x", qty: 5, pic: "P", at: "2026-10-02T15:59:00.000Z" },
-    { id: "midnight", cartonId: cav.id, orderId: "x", qty: 7, pic: "P", at: "2026-10-02T16:00:00.000Z" },
+    {
+      id: "late",
+      cartonId: cav.id,
+      orderId: "x",
+      qty: 5,
+      pic: "P",
+      at: "2026-10-02T15:59:00.000Z",
+    },
+    {
+      id: "midnight",
+      cartonId: cav.id,
+      orderId: "x",
+      qty: 7,
+      pic: "P",
+      at: "2026-10-02T16:00:00.000Z",
+    }
   );
-  s.returns = [{ id: "r1", cartonId: cav.id, qty: 3, reason: "Courier", pic: "R", at: "2026-10-02T04:00:00.000Z" }];
-  s.adjustments.push({ id: "a1", cartonId: cav.id, delta: -1, reason: "Broken", at: "2026-10-03T01:00:00.000Z" });
-  const day = (date) => dailyInventory(s, date).find((r) => r.product === "cav");
+  s.returns = [
+    {
+      id: "r1",
+      cartonId: cav.id,
+      qty: 3,
+      reason: "Courier",
+      pic: "R",
+      at: "2026-10-02T04:00:00.000Z",
+    },
+  ];
+  s.adjustments.push({
+    id: "a1",
+    cartonId: cav.id,
+    delta: -1,
+    reason: "Broken",
+    at: "2026-10-03T01:00:00.000Z",
+  });
+  const day = (date) =>
+    dailyInventory(s, date).find((r) => r.product === "cav");
   const d1 = day("2026-10-01");
   assert.deepEqual(
     [d1.opening, d1.received, d1.issued, d1.returned, d1.adjusted, d1.closing],
-    [0, 120, issuedBefore, 0, 0, 120 - issuedBefore],
+    [0, 120, issuedBefore, 0, 0, 120 - issuedBefore]
   );
   const d2 = day("2026-10-02");
   assert.equal(d2.opening, d1.closing);
@@ -456,5 +479,8 @@ test("daily inventory assigns movements to Malaysia days and closes on the rack 
       .reduce((n, c) => n + available(s, c), 0);
     assert.equal(r.closing, rack, r.product);
   }
-  assert.equal(dailyInventory(s, today()).find((r) => r.product === "cav").returned, 2);
+  assert.equal(
+    dailyInventory(s, today()).find((r) => r.product === "cav").returned,
+    2
+  );
 });

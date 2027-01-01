@@ -17,9 +17,6 @@ import {
   Wrench,
   Search,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { PersonBadge, PersonSelect } from "./person-profile";
 import {
   MachineRegistry,
@@ -28,7 +25,6 @@ import {
   StageRecords,
   when,
 } from "./sachet-records";
-export { ProcessPicHistory } from "./sachet-records";
 import {
   Empty,
   FormError,
@@ -36,9 +32,12 @@ import {
   ProductName,
   fmt,
   units,
-  type Field,
-  type FormSpec,
 } from "./draft-primitives";
+import type { Field, FormSpec } from "./draft-primitives";
+import type { Batch, Draft, Lang, Role } from "@/lib/draft";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   batchUnit,
   batchFactory,
@@ -64,13 +63,10 @@ import {
   today,
   tr,
   recorderLabel,
-  type Batch,
-  type Draft,
-  type Lang,
-  type Role,
 } from "@/lib/draft";
 
-type ProductionView = "log" | "plan" | "history" | "machines";
+export { ProcessPicHistory } from "./sachet-records";
+
 const qcLabel = (value: string, lang: Lang) =>
   value === "pass"
     ? tr(lang, "Checked — passed", "Diperiksa — lulus")
@@ -79,23 +75,29 @@ const qcLabel = (value: string, lang: Lang) =>
       : tr(
           lang,
           "Not recorded / not checked",
-          "Tidak direkod / tidak diperiksa",
+          "Tidak direkod / tidak diperiksa"
         );
-function BatchStatus({ batch, lang }: { batch: Batch; lang: Lang }) {
-  if (batch.cancelled)
+const BatchStatus = ({
+  batch,
+  lang,
+}: {
+  readonly batch: Batch;
+  readonly lang: Lang;
+}) => {
+  if (batch.cancelled) {
     return (
       <span className="status-pill tone-danger">
         {tr(lang, "Cancelled", "Dibatalkan")}
       </span>
     );
-  const complete = batchComplete(batch),
-    started = batch.steps.some((s) => s.done);
+  }
+  const complete = batchComplete(batch);
+  const started = batch.steps.some((s) => s.done);
   return (
     <span
-      className={
-        "status-pill " +
-        (complete ? "tone-success" : started ? "tone-info" : "tone-muted")
-      }
+      className={`status-pill ${
+        complete ? "tone-success" : started ? "tone-info" : "tone-muted"
+      }`}
     >
       {complete
         ? tr(lang, "Recorded", "Direkodkan")
@@ -104,27 +106,29 @@ function BatchStatus({ batch, lang }: { batch: Batch; lang: Lang }) {
           : tr(lang, "Planned", "Dirancang")}
     </span>
   );
-}
+};
 
 /**
  * Fixes for a batch still only in the factory (nothing sent, no warehouse records): correct
  * its work date, or cancel a batch planned or recorded by mistake.
  */
-function BatchFixTools({
+const BatchFixTools = ({
   batch: b,
   state,
   lang,
   show,
   pic,
 }: {
-  batch: Batch;
-  state: Draft;
-  lang: Lang;
-  show: (spec: FormSpec) => void;
-  pic: (name?: string, label?: string) => Field;
-}) {
+  readonly batch: Batch;
+  readonly state: Draft;
+  readonly lang: Lang;
+  readonly show: (spec: FormSpec) => void;
+  readonly pic: (name?: string, label?: string) => Field;
+}) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
-  if (batchLock(state, b)) return null;
+  if (batchLock(state, b)) {
+    return null;
+  }
   const hidden = { id: b.id, expectedVersion: b.version ?? 0 };
   const summary = [
     { label: t("Batch", "Kelompok"), value: b.code },
@@ -141,7 +145,7 @@ function BatchFixTools({
             title: t("Correct work date", "Betulkan tarikh kerja"),
             description: t(
               "The recorded steps and PICs stay as they are. The old date, the new date and the reason are kept in the batch history.",
-              "Langkah dan PIC yang direkod kekal. Tarikh lama, tarikh baharu dan sebabnya disimpan dalam sejarah kelompok.",
+              "Langkah dan PIC yang direkod kekal. Tarikh lama, tarikh baharu dan sebabnya disimpan dalam sejarah kelompok."
             ),
             hidden: { ...hidden, field: "date" },
             summary,
@@ -176,7 +180,7 @@ function BatchFixTools({
             title: t("Cancel batch", "Batalkan kelompok"),
             description: t(
               "Only for a batch planned or recorded by mistake. If only the date is wrong, use Correct date instead. The batch is not deleted: it moves to previous batches as cancelled, with its records and your reason, and its batch number cannot be used again.",
-              "Hanya untuk kelompok yang dirancang atau direkod secara silap. Jika hanya tarikh yang salah, gunakan Betulkan tarikh. Kelompok tidak dipadam: ia dipindahkan ke kelompok terdahulu sebagai dibatalkan, bersama rekod dan sebab anda, dan nombor kelompoknya tidak boleh digunakan semula.",
+              "Hanya untuk kelompok yang dirancang atau direkod secara silap. Jika hanya tarikh yang salah, gunakan Betulkan tarikh. Kelompok tidak dipadam: ia dipindahkan ke kelompok terdahulu sebagai dibatalkan, bersama rekod dan sebab anda, dan nombor kelompoknya tidak boleh digunakan semula."
             ),
             hidden,
             summary,
@@ -197,16 +201,26 @@ function BatchFixTools({
       </Button>
     </>
   );
-}
+};
 
-/** Cancellation and work-date corrections, shown on the saved batch record. */
-function BatchHistoryNotes({ batch: b, lang }: { batch: Batch; lang: Lang }) {
+/**
+ * Cancellation and work-date corrections, shown on the saved batch record.
+ */
+const BatchHistoryNotes = ({
+  batch: b,
+  lang,
+}: {
+  readonly batch: Batch;
+  readonly lang: Lang;
+}) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
   const corrections = b.corrections ?? [];
-  if (!b.cancelled && !corrections.length) return null;
+  if (!b.cancelled && !corrections.length) {
+    return null;
+  }
   return (
     <div className="batch-history-notes">
-      {b.cancelled && (
+      {!!b.cancelled && (
         <div className="inline-note batch-cancelled-note">
           <Ban size={16} />
           <p>
@@ -219,7 +233,7 @@ function BatchHistoryNotes({ batch: b, lang }: { batch: Batch; lang: Lang }) {
             {b.cancelled.recordedBy ? " · " : ""}
             {t(
               "Its records are kept for history. It cannot be recorded or sent, and its batch number cannot be used again.",
-              "Rekodnya disimpan untuk sejarah. Ia tidak boleh direkod atau dihantar, dan nombor kelompoknya tidak boleh digunakan semula.",
+              "Rekodnya disimpan untuk sejarah. Ia tidak boleh direkod atau dihantar, dan nombor kelompoknya tidak boleh digunakan semula."
             )}
           </p>
         </div>
@@ -244,9 +258,9 @@ function BatchHistoryNotes({ batch: b, lang }: { batch: Batch; lang: Lang }) {
       )}
     </div>
   );
-}
+};
 
-export function ProductionWorkspace({
+export const ProductionWorkspace = ({
   state,
   lang,
   busy,
@@ -261,33 +275,47 @@ export function ProductionWorkspace({
   onSearch,
   olderRecords,
 }: {
-  /** Tells the app what the batch search holds, so it can look in older records too. */
-  onSearch?: (text: string) => void;
-  /** Whether finished batches of this site are kept in older records. */
-  olderRecords?: boolean;
-  role: Role;
-  /** The signed-in supervisor's factory; the view and planning stay inside it. */
-  factoryScope?: "bottle" | "sachet";
-  state: Draft;
-  lang: Lang;
-  busy: boolean;
-  command: (
+  /**
+   * Tells the app what the batch search holds, so it can look in older records too.
+   */
+  readonly onSearch?: (text: string) => void;
+  /**
+   * Whether finished batches of this site are kept in older records.
+   */
+  readonly olderRecords?: boolean;
+  readonly role: Role;
+  /**
+   * The signed-in supervisor's factory; the view and planning stay inside it.
+   */
+  readonly factoryScope?: "bottle" | "sachet";
+  readonly state: Draft;
+  readonly lang: Lang;
+  readonly busy: boolean;
+  readonly command: (
     type: string,
     input: Record<string, unknown>,
-    options?: { onError?: (message: string) => void },
+    options?: { onError?: (message: string) => void }
   ) => Promise<Draft | null>;
-  show: (spec: FormSpec) => void;
-  pic: (name?: string, label?: string) => Field;
-  /** Turns "someone else" person fields into team profiles before a save; null on failure. */
-  resolvePeople: (
+  readonly show: (spec: FormSpec) => void;
+  readonly pic: (name?: string, label?: string) => Field;
+  /**
+   * Turns "someone else" person fields into team profiles before a save; null on failure.
+   */
+  readonly resolvePeople: (
     values: Record<string, unknown>,
-    options: { names: string[]; onError: (message: string) => void },
+    options: { names: string[]; onError: (message: string) => void }
   ) => Promise<Record<string, unknown> | null>;
-  number: (name: string, label: string, value?: number, min?: number) => Field;
-  closeDay: () => void;
-}) {
-  const router = useRouter(),
-    params = useSearchParams();
+  readonly number: (
+    name: string,
+    label: string,
+    value?: number,
+    min?: number
+  ) => Field;
+  readonly closeDay: () => void;
+}) => {
+  type ProductionView = "log" | "plan" | "history" | "machines";
+  const router = useRouter();
+  const params = useSearchParams();
   const t = (en: string, ms: string) => tr(lang, en, ms);
   const qcField: Field = {
     name: "qc",
@@ -297,7 +325,10 @@ export function ProductionWorkspace({
     options: [
       {
         value: "not-recorded",
-        label: t("Not recorded / not checked", "Tidak direkod / tidak diperiksa"),
+        label: t(
+          "Not recorded / not checked",
+          "Tidak direkod / tidak diperiksa"
+        ),
       },
       { value: "pass", label: t("Checked — passed", "Diperiksa — lulus") },
       {
@@ -308,9 +339,7 @@ export function ProductionWorkspace({
   };
   const mode = params.get("production");
   const tab: ProductionView =
-    mode === "plan" || mode === "history" || mode === "machines"
-      ? mode
-      : "log";
+    mode === "plan" || mode === "history" || mode === "machines" ? mode : "log";
   const rawFactory = params.get("factory");
   const factory =
     factoryScope ??
@@ -324,24 +353,29 @@ export function ProductionWorkspace({
   const workDate = selected?.date ?? params.get("date") ?? today();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
-  function href(next: ProductionView, batch?: string, date?: string) {
+  const href = (next: ProductionView, batch?: string, date?: string) => {
     const q = new URLSearchParams({ view: "production", production: next });
-    if (factory !== "all") q.set("factory", factory);
-    if (batch) q.set("batch", batch);
-    if (next === "log")
+    if (factory !== "all") {
+      q.set("factory", factory);
+    }
+    if (batch) {
+      q.set("batch", batch);
+    }
+    if (next === "log") {
       q.set(
         "date",
-        date ?? state.batches.find((b) => b.id === batch)?.date ?? workDate,
+        date ?? state.batches.find((b) => b.id === batch)?.date ?? workDate
       );
-    return "/?" + q.toString();
-  }
-  function setFactory(next: string) {
+    }
+    return `/?${q.toString()}`;
+  };
+  const setFactory = (next: string) => {
     const q = new URLSearchParams(params.toString());
     q.set("view", "production");
     q.set("factory", next);
     q.delete("batch");
-    router.replace("/?" + q.toString(), { scroll: false });
-  }
+    router.replace(`/?${q.toString()}`, { scroll: false });
+  };
   const newBatch = () => router.push(href("plan"));
   // Cancelled batches stay in previous batches only.
   const visibleBatches = state.batches.filter(
@@ -349,29 +383,29 @@ export function ProductionWorkspace({
       !b.cancelled &&
       (factory === "all" || batchFactory(b) === factory) &&
       b.date === workDate &&
-      (!selectedId || b.id === selectedId),
+      (!selectedId || b.id === selectedId)
   );
   const historyBatches = state.batches
     .filter(
       (b) =>
         (factory === "all" || batchFactory(b) === factory) &&
-        (b.code + " " + product(b.product).name + " " + b.date)
+        `${b.code} ${product(b.product).name} ${b.date}`
           .toLowerCase()
           .includes(search.toLowerCase()) &&
         (status === "all" ||
           (status === "cancelled"
             ? !!b.cancelled
             : !b.cancelled &&
-              (status === "recorded" ? batchComplete(b) : !batchComplete(b)))),
+              (status === "recorded" ? batchComplete(b) : !batchComplete(b))))
     )
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .toSorted((a, b) => b.date.localeCompare(a.date));
   const productionLog = (
     <>
       <section className="production-date-banner">
         <div>
           <span>{t("PRODUCTION WORK DATE", "TARIKH KERJA PENGELUARAN")}</span>
           <strong>
-            {new Date(workDate + "T12:00:00+08:00").toLocaleDateString(
+            {new Date(`${workDate}T12:00:00+08:00`).toLocaleDateString(
               lang === "ms" ? "ms-MY" : "en-MY",
               {
                 weekday: "long",
@@ -379,7 +413,7 @@ export function ProductionWorkspace({
                 month: "long",
                 year: "numeric",
                 timeZone: "Asia/Kuala_Lumpur",
-              },
+              }
             )}
           </strong>
         </div>
@@ -389,15 +423,16 @@ export function ProductionWorkspace({
             type="date"
             value={workDate}
             onChange={(e) => {
-              if (e.target.value)
+              if (e.target.value) {
                 router.replace(href("log", undefined, e.target.value), {
                   scroll: false,
                 });
+              }
             }}
           />
         </label>
       </section>
-      {selectedId && (
+      {!!selectedId && (
         <div className="batch-context">
           <Button asChild variant="outline">
             <Link href={href("log")}>
@@ -422,6 +457,7 @@ export function ProductionWorkspace({
               ["sachet", t("Sachet factory", "Kilang sachet")],
             ].map(([id, label]) => (
               <button
+                type="button"
                 key={id}
                 className={factory === id ? "selected" : ""}
                 onClick={() => setFactory(id)}
@@ -441,7 +477,7 @@ export function ProductionWorkspace({
           <AlertTriangle size={17} />
           {t(
             "Sachet production records each machine and its PIC. The warehouse confirms finished boxes during stock-in.",
-            "Pengeluaran sachet merekod setiap mesin dan PIC. Gudang mengesahkan kotak siap semasa stok masuk.",
+            "Pengeluaran sachet merekod setiap mesin dan PIC. Gudang mengesahkan kotak siap semasa stok masuk."
           )}
         </div>
       )}
@@ -449,7 +485,7 @@ export function ProductionWorkspace({
         <Empty>
           {t(
             "No batches in this view. Plan a batch or choose another factory.",
-            "Tiada kelompok dalam paparan ini. Rancang kelompok atau pilih kilang lain.",
+            "Tiada kelompok dalam paparan ini. Rancang kelompok atau pilih kilang lain."
           )}
         </Empty>
       )}
@@ -472,8 +508,9 @@ export function ProductionWorkspace({
                 <div>
                   <ProductName id={b.product} />
                   <button
+                    type="button"
                     onClick={() => router.push(href("history", b.id))}
-                    className="record-link mono block mt-2"
+                    className="record-link mono mt-2 block"
                   >
                     {b.code}
                   </button>
@@ -498,30 +535,28 @@ export function ProductionWorkspace({
                 {b.steps.map((step, i) => (
                   <div className="process-row" key={i}>
                     <button
+                      type="button"
                       disabled={step.done}
                       onClick={() =>
                         show({
                           type: "step",
                           title: isQcStep(b, i)
-                            ? stepNames(b)[i][lang === "ms" ? 1 : 0] +
-                              " · " +
-                              t(
+                            ? `${stepNames(b)[i][lang === "ms" ? 1 : 0]} · ${t(
                                 "QC count (finished bottles)",
-                                "Kiraan QC (botol siap)",
-                              )
+                                "Kiraan QC (botol siap)"
+                              )}`
                             : stepNames(b)[i][lang === "ms" ? 1 : 0],
-                          description:
-                            b.code +
-                            " · " +
-                            (isQcStep(b, i)
+                          description: `${b.code} · ${
+                            isQcStep(b, i)
                               ? t(
                                   "Enter the QC count of finished bottles at the end of the line. It becomes the batch's finished quantity.",
-                                  "Masukkan kiraan QC botol siap di hujung barisan. Ia menjadi kuantiti siap kelompok.",
+                                  "Masukkan kiraan QC botol siap di hujung barisan. Ia menjadi kuantiti siap kelompok."
                                 )
                               : t(
                                   "Record who ran this machine. No output count is needed; QC counts the finished bottles on the last step.",
-                                  "Rekod siapa yang menjalankan mesin ini. Tiada kiraan hasil diperlukan; QC mengira botol siap pada langkah terakhir.",
-                                )),
+                                  "Rekod siapa yang menjalankan mesin ini. Tiada kiraan hasil diperlukan; QC mengira botol siap pada langkah terakhir."
+                                )
+                          }`,
                           hidden: { id: b.id, step: i },
                           fields: [
                             { ...pic(), value: step.pic || undefined },
@@ -531,8 +566,8 @@ export function ProductionWorkspace({
                                     "qty",
                                     t(
                                       "QC count (finished bottles)",
-                                      "Kiraan QC (botol siap)",
-                                    ),
+                                      "Kiraan QC (botol siap)"
+                                    )
                                   ),
                                 ]
                               : []),
@@ -548,15 +583,13 @@ export function ProductionWorkspace({
                               type: "time",
                               required: false,
                             },
-                            ...(isQcStep(b, i)
-                              ? [qcField]
-                              : []),
+                            ...(isQcStep(b, i) ? [qcField] : []),
                           ],
                         })
                       }
                     >
                       <span
-                        className={"step-number " + (step.done ? "done" : "")}
+                        className={`step-number ${step.done ? "done" : ""}`}
                       >
                         {step.done ? <Check size={13} /> : i + 1}
                       </span>
@@ -575,20 +608,19 @@ export function ProductionWorkspace({
                                 : "Planned PIC",
                               step.done
                                 ? "PIC semasa / terkini"
-                                : "PIC dirancang",
+                                : "PIC dirancang"
                             )}
                           />
                         ) : (
                           <small className="process-pending">
                             {t(
                               "Awaiting supervisor entry",
-                              "Menunggu rekod penyelia",
+                              "Menunggu rekod penyelia"
                             )}
                           </small>
                         )}
                       </span>
-                      {step.done &&
-                      (isQcStep(b, i) || step.qty !== null) ? (
+                      {step.done && (isQcStep(b, i) || step.qty !== null) ? (
                         <span className="process-output">
                           <span>{fmt(step.qty ?? 0)}</span>
                           <small>
@@ -634,21 +666,19 @@ export function ProductionWorkspace({
                         type: "transfer",
                         title: t(
                           "Send to fulfilment",
-                          "Hantar ke pusat pemenuhan",
+                          "Hantar ke pusat pemenuhan"
                         ),
-                        description:
-                          b.code +
-                          " · " +
-                          (b.actual - b.sent) +
-                          " " +
-                          t("available at factory", "tersedia di kilang"),
+                        description: `${b.code} · ${b.actual - b.sent} ${t(
+                          "available at factory",
+                          "tersedia di kilang"
+                        )}`,
                         hidden: { id: b.id },
                         fields: [
                           number(
                             "qty",
                             t("Units sent", "Unit dihantar"),
                             undefined,
-                            1,
+                            1
                           ),
                           pic(),
                         ],
@@ -661,13 +691,13 @@ export function ProductionWorkspace({
                 </div>
               </div>
             </section>
-          ),
+          )
         )}
       </div>
       <p className="transfer-help">
         {t(
           "Send to fulfilment records the factory handoff. Sachet quantities are finalized by stock-in after warehouse boxing.",
-          "Hantar ke pemenuhan merekod serahan kilang. Kuantiti Adypocide dimuktamadkan oleh stok masuk selepas pengkotakan di gudang.",
+          "Hantar ke pemenuhan merekod serahan kilang. Kuantiti Adypocide dimuktamadkan oleh stok masuk selepas pengkotakan di gudang."
         )}
       </p>
       <Button variant="outline" onClick={closeDay}>
@@ -707,7 +737,10 @@ export function ProductionWorkspace({
               "machines",
               Wrench,
               t("Machines", "Mesin"),
-              t("Find, add or retire machines", "Cari, tambah atau tamatkan mesin"),
+              t(
+                "Find, add or retire machines",
+                "Cari, tambah atau tamatkan mesin"
+              ),
             ],
           ] as const
         )
@@ -745,19 +778,22 @@ export function ProductionWorkspace({
             const onError = (message: string) => (error = message);
             // Planned PICs typed as new names become team profiles first.
             const input = await resolvePeople(planned, {
-              names: Object.keys(planned).filter((k) => /^pic_\d+$/.test(k)),
+              names: Object.keys(planned).filter((k) => /^pic_\d+$/u.test(k)),
               onError,
             });
-            if (!input) return error || "Unable to save the planned PICs.";
+            if (!input) {
+              return error || "Unable to save the planned PICs.";
+            }
             const result = await command("batch", input, { onError });
-            if (result)
+            if (result) {
               router.push(
                 href(
                   "log",
                   result.batches[0].id,
-                  result.batches[0].date,
-                ).replace(/&factory=[^&]+/, ""),
+                  result.batches[0].date
+                ).replace(/&factory=[^&]+/u, "")
               );
+            }
             return error;
           }}
         />
@@ -771,7 +807,7 @@ export function ProductionWorkspace({
                     <ArrowLeft size={15} />
                     {t(
                       "Back to previous batches",
-                      "Kembali ke kelompok terdahulu",
+                      "Kembali ke kelompok terdahulu"
                     )}
                   </Link>
                 </Button>
@@ -791,7 +827,7 @@ export function ProductionWorkspace({
               <span>
                 {t(
                   "This batch was not found.",
-                  "Kelompok ini tidak ditemui.",
+                  "Kelompok ini tidak ditemui."
                 )}{" "}
               </span>
               <Link href={href("history")}>
@@ -805,14 +841,13 @@ export function ProductionWorkspace({
             detail={
               t(
                 "All saved plans and production records, newest work date first. Open a batch to see its full record.",
-                "Semua pelan dan rekod pengeluaran tersimpan, mengikut tarikh kerja terkini. Buka kelompok untuk melihat rekod penuh.",
+                "Semua pelan dan rekod pengeluaran tersimpan, mengikut tarikh kerja terkini. Buka kelompok untuk melihat rekod penuh."
               ) +
               (olderRecords
-                ? " " +
-                  t(
+                ? ` ${t(
                     "Finished batches with no stock left and no activity for 30 days are kept in older records: search at least 3 characters of the batch number to bring them up.",
-                    "Kelompok siap tanpa baki stok dan tanpa aktiviti selama 30 hari disimpan dalam rekod lama: cari sekurang-kurangnya 3 aksara nombor kelompok untuk memaparkannya.",
-                  )
+                    "Kelompok siap tanpa baki stok dan tanpa aktiviti selama 30 hari disimpan dalam rekod lama: cari sekurang-kurangnya 3 aksara nombor kelompok untuk memaparkannya."
+                  )}`
                 : "")
             }
           >
@@ -830,7 +865,7 @@ export function ProductionWorkspace({
                   }}
                   placeholder={t(
                     "Batch number, product or date…",
-                    "Nombor kelompok, produk atau tarikh…",
+                    "Nombor kelompok, produk atau tarikh…"
                   )}
                 />
               </label>
@@ -907,7 +942,7 @@ export function ProductionWorkspace({
                         <td
                           data-label={t(
                             "Planned / finished",
-                            "Dirancang / siap",
+                            "Dirancang / siap"
                           )}
                         >
                           {isSachet(b.product) ? (
@@ -925,7 +960,7 @@ export function ProductionWorkspace({
                               ...new Set(
                                 b.steps
                                   .filter((s) => s.done && s.pic)
-                                  .map((s) => s.pic),
+                                  .map((s) => s.pic)
                               ),
                             ].map((name) => (
                               <PersonBadge
@@ -934,15 +969,15 @@ export function ProductionWorkspace({
                                 lang={lang}
                                 caption={t(
                                   "Recorded performer",
-                                  "Pelaksana direkodkan",
+                                  "Pelaksana direkodkan"
                                 )}
                               />
                             ))}
-                            {!b.steps.some((s) => s.done) && (
+                            {b.steps.every((s) => !s.done) && (
                               <span className="text-muted-foreground">
                                 {t(
                                   "No work recorded yet",
-                                  "Belum ada kerja direkodkan",
+                                  "Belum ada kerja direkodkan"
                                 )}
                               </span>
                             )}
@@ -950,7 +985,7 @@ export function ProductionWorkspace({
                         </td>
                         <td>
                           <BatchStatus batch={b} lang={lang} />
-                          {b.cancelled && (
+                          {!!b.cancelled && (
                             <small className="batch-cancel-reason">
                               {b.cancelled.reason}
                             </small>
@@ -978,7 +1013,7 @@ export function ProductionWorkspace({
               <Empty>
                 {t(
                   "No batches match these filters.",
-                  "Tiada kelompok sepadan dengan tapisan ini.",
+                  "Tiada kelompok sepadan dengan tapisan ini."
                 )}
               </Empty>
             )}
@@ -989,7 +1024,7 @@ export function ProductionWorkspace({
       )}
     </>
   );
-}
+};
 
 function AdypocideProductionCard({
   batch: b,
@@ -1000,38 +1035,38 @@ function AdypocideProductionCard({
   pic,
   onOpenRecord,
 }: {
-  batch: Batch;
-  state: Draft;
-  role: Role;
-  lang: Lang;
-  show: (spec: FormSpec) => void;
-  pic: (name?: string, label?: string) => Field;
-  onOpenRecord: () => void;
+  readonly batch: Batch;
+  readonly state: Draft;
+  readonly role: Role;
+  readonly lang: Lang;
+  readonly show: (spec: FormSpec) => void;
+  readonly pic: (name?: string, label?: string) => Field;
+  readonly onOpenRecord: () => void;
 }) {
   const t = (en: string, ms: string) => tr(lang, en, ms);
   const sent = batchTransferred(b);
-  const needsReview = batchRoute(b).status === "needs-review";
+  const isNeedsReview = batchRoute(b).status === "needs-review";
   return (
     <section className="batch-card">
       <div className="flex items-start justify-between gap-3">
         <div>
           <ProductName id={b.product} />
           <button
+            type="button"
             onClick={onOpenRecord}
-            className="record-link mono block mt-2"
+            className="record-link mono mt-2 block"
           >
             {b.code}
           </button>
         </div>
         <span
-          className={
-            "status-pill " +
-            (sent ? "tone-success" : needsReview ? "tone-warning" : "tone-info")
-          }
+          className={`status-pill ${
+            sent ? "tone-success" : isNeedsReview ? "tone-warning" : "tone-info"
+          }`}
         >
           {sent
             ? t("Sent to warehouse", "Dihantar ke gudang")
-            : needsReview
+            : isNeedsReview
               ? t("Route review needed", "Semakan laluan diperlukan")
               : t("Machine records", "Rekod mesin")}
         </span>
@@ -1039,7 +1074,7 @@ function AdypocideProductionCard({
       <p className="field-hint mt-4">
         {t(
           "Record the mixing and filling PICs, then send the batch to the warehouse. Batching, hologram and wrapping are recorded by stock-in before the box count.",
-          "Rekod PIC pengadunan dan pengisian, kemudian hantar kelompok ke gudang. Nombor kelompok, hologram dan balutan direkod oleh stok masuk sebelum kiraan kotak.",
+          "Rekod PIC pengadunan dan pengisian, kemudian hantar kelompok ke gudang. Nombor kelompok, hologram dan balutan direkod oleh stok masuk sebelum kiraan kotak."
         )}
       </p>
       <StageRecords
@@ -1065,14 +1100,13 @@ function AdypocideProductionCard({
                   <li key={stage.id}>
                     <span>{t(stage.en, stage.ms)}</span>
                     <span
-                      className={
-                        "status-pill " +
-                        (stageDone(b, stage.id)
+                      className={`status-pill ${
+                        stageDone(b, stage.id)
                           ? "tone-success"
                           : stageSkipped(b, stage.id)
                             ? "tone-info"
-                            : "tone-muted")
-                      }
+                            : "tone-muted"
+                      }`}
                     >
                       {stageDone(b, stage.id)
                         ? step!.pic
@@ -1099,14 +1133,17 @@ function AdypocideProductionCard({
           <Button
             size="sm"
             variant="outline"
-            disabled={sent || needsReview || !factoryStagesDone(b)}
+            disabled={sent || isNeedsReview || !factoryStagesDone(b)}
             onClick={() =>
               show({
                 type: "transfer",
-                title: t("Send batch to warehouse", "Hantar kelompok ke gudang"),
+                title: t(
+                  "Send batch to warehouse",
+                  "Hantar kelompok ke gudang"
+                ),
                 description: t(
                   "Confirm that mixing and filling have an actual PIC. Stock-in records batching, hologram and wrapping, then counts finished boxes.",
-                  "Sahkan pengadunan dan pengisian mempunyai PIC sebenar. Stok masuk merekod nombor kelompok, hologram dan balutan, kemudian mengira kotak siap.",
+                  "Sahkan pengadunan dan pengisian mempunyai PIC sebenar. Stok masuk merekod nombor kelompok, hologram dan balutan, kemudian mengira kotak siap."
                 ),
                 hidden: { id: b.id },
                 fields: [pic()],
@@ -1132,17 +1169,23 @@ function BatchPlanForm({
   backHref,
   onSave,
 }: {
-  lang: Lang;
-  busy: boolean;
-  defaultProduct: string;
-  /** Products this supervisor may plan. */
-  productIds: string[];
-  defaultDate: string;
-  /** The site's person field: team presets and, for supervisors, "someone else". */
-  picField: Field;
-  backHref: string;
-  /** Resolves to an error message, or "" once saved. */
-  onSave: (input: Record<string, unknown>) => Promise<string>;
+  readonly lang: Lang;
+  readonly busy: boolean;
+  readonly defaultProduct: string;
+  /**
+   * Products this supervisor may plan.
+   */
+  readonly productIds: string[];
+  readonly defaultDate: string;
+  /**
+   * The site's person field: team presets and, for supervisors, "someone else".
+   */
+  readonly picField: Field;
+  readonly backHref: string;
+  /**
+   * Resolves to an error message, or "" once saved.
+   */
+  readonly onSave: (input: Record<string, unknown>) => Promise<string>;
 }) {
   const t = (en: string, ms: string) => tr(lang, en, ms);
   const [productId, setProductId] = useState(defaultProduct);
@@ -1159,7 +1202,7 @@ function BatchPlanForm({
       title={t("Production batch plan", "Pelan kelompok pengeluaran")}
       detail={t(
         "Fill in the batch details, then save to begin recording production.",
-        "Isi butiran kelompok, kemudian simpan untuk mula merekod pengeluaran.",
+        "Isi butiran kelompok, kemudian simpan untuk mula merekod pengeluaran."
       )}
     >
       <form
@@ -1167,7 +1210,7 @@ function BatchPlanForm({
           e.preventDefault();
           setError("");
           void onSave(Object.fromEntries(new FormData(e.currentTarget))).then(
-            setError,
+            setError
           );
         }}
       >
@@ -1185,7 +1228,7 @@ function BatchPlanForm({
               <p>
                 {t(
                   "One product per batch. Use the batch number printed on the product.",
-                  "Satu produk setiap kelompok. Gunakan nombor kelompok yang dicetak pada produk.",
+                  "Satu produk setiap kelompok. Gunakan nombor kelompok yang dicetak pada produk."
                 )}
               </p>
             </div>
@@ -1220,7 +1263,7 @@ function BatchPlanForm({
                 maxLength={100}
                 placeholder={t(
                   "Enter batch number",
-                  "Masukkan nombor kelompok",
+                  "Masukkan nombor kelompok"
                 )}
               />
             </div>
@@ -1248,7 +1291,7 @@ function BatchPlanForm({
                   type="number"
                   required
                   min={1}
-                  max={1000000}
+                  max={1_000_000}
                   step={1}
                   placeholder="0"
                 />
@@ -1263,11 +1306,11 @@ function BatchPlanForm({
                 {isSachet(productId)
                   ? t(
                       "Five fixed stages. Production records mixing and filling; the warehouse records batching, hologram and wrapping during stock-in. Planning does not mark a stage complete. No sachet quantity is required.",
-                      "Lima peringkat tetap. Pengeluaran merekod pengadunan dan pengisian; gudang merekod nombor kelompok, hologram dan balutan semasa stok masuk. Perancangan tidak menandakan peringkat siap. Kuantiti sachet tidak diperlukan.",
+                      "Lima peringkat tetap. Pengeluaran merekod pengadunan dan pengisian; gudang merekod nombor kelompok, hologram dan balutan semasa stok masuk. Perancangan tidak menandakan peringkat siap. Kuantiti sachet tidak diperlukan."
                     )
                   : t(
                       "Assign PICs now or later. The QC count is recorded on the last step.",
-                      "Tetapkan PIC sekarang atau kemudian. Kiraan QC direkod pada langkah terakhir.",
+                      "Tetapkan PIC sekarang atau kemudian. Kiraan QC direkod pada langkah terakhir."
                     )}
               </p>
             </div>
@@ -1278,31 +1321,31 @@ function BatchPlanForm({
                 <span className="step-number">{i + 1}</span>
                 <strong>{t(en, ms)}</strong>
                 <div className="plan-pic-field">
-                  <Label htmlFor={"field-pic_" + i}>
+                  <Label htmlFor={`field-pic_${i}`}>
                     {t("Planned PIC", "PIC dirancang")}
                   </Label>
                   {picField.type === "person" ? (
                     <PersonSelect
                       key={productId}
-                      name={"pic_" + i}
+                      name={`pic_${i}`}
                       options={picField.options ?? []}
                       required={false}
                       lang={lang}
                       newOption={picField.newOption}
                       placeholder={t(
                         "Assign now or later",
-                        "Tetapkan sekarang atau kemudian",
+                        "Tetapkan sekarang atau kemudian"
                       )}
                     />
                   ) : (
                     <Input
-                      id={"field-pic_" + i}
-                      name={"pic_" + i}
+                      id={`field-pic_${i}`}
+                      name={`pic_${i}`}
                       maxLength={60}
                       autoComplete="off"
                       placeholder={t(
                         "Assign now or later",
-                        "Tetapkan sekarang atau kemudian",
+                        "Tetapkan sekarang atau kemudian"
                       )}
                     />
                   )}
@@ -1315,7 +1358,7 @@ function BatchPlanForm({
               <AlertTriangle size={16} />
               {t(
                 "The stock-in supervisor confirms the actual finished box count after warehouse boxing. One finished box is one inventory unit.",
-                "Penyelia stok masuk mengesahkan jumlah kotak siap selepas pengkotakan di gudang. Satu kotak siap ialah satu unit inventori.",
+                "Penyelia stok masuk mengesahkan jumlah kotak siap selepas pengkotakan di gudang. Satu kotak siap ialah satu unit inventori."
               )}
             </p>
           )}
@@ -1323,11 +1366,11 @@ function BatchPlanForm({
             {isSachet(productId)
               ? t(
                   "Save the batch, record the mixing and filling machines and PICs, then send the batch to the warehouse.",
-                  "Simpan kelompok, rekod mesin dan PIC pengadunan dan pengisian, kemudian hantar kelompok ke gudang.",
+                  "Simpan kelompok, rekod mesin dan PIC pengadunan dan pengisian, kemudian hantar kelompok ke gudang."
                 )
               : t(
                   "Planning does not create finished stock. Actual output and sending stock to fulfilment are recorded after the work takes place.",
-                  "Perancangan tidak mewujudkan stok siap. Hasil sebenar dan penghantaran ke pemenuhan direkod selepas kerja dilakukan.",
+                  "Perancangan tidak mewujudkan stok siap. Hasil sebenar dan penghantaran ke pemenuhan direkod selepas kerja dilakukan."
                 )}
           </p>
         </fieldset>
@@ -1353,21 +1396,20 @@ function BatchRecord({
   state,
   lang,
 }: {
-  batch: Batch;
-  state: Draft;
-  lang: Lang;
+  readonly batch: Batch;
+  readonly state: Draft;
+  readonly lang: Lang;
 }) {
   const t = (en: string, ms: string) => tr(lang, en, ms);
-  if (isSachet(b.product))
+  if (isSachet(b.product)) {
     return (
       <Panel
         className="batch-record"
         title={b.code}
-        detail={
-          b.date +
-          " · " +
-          t("Adypocide machine responsibility", "Tanggungjawab mesin Adypocide")
-        }
+        detail={`${b.date} · ${t(
+          "Adypocide machine responsibility",
+          "Tanggungjawab mesin Adypocide"
+        )}`}
       >
         <div className="batch-record-heading">
           <ProductName id={b.product} />
@@ -1386,18 +1428,19 @@ function BatchRecord({
         <p className="record-footnote">
           {t(
             "The stock-in supervisor records inventory after counting finished boxes in the warehouse.",
-            "Penyelia stok masuk merekod inventori selepas mengira kotak siap di gudang.",
+            "Penyelia stok masuk merekod inventori selepas mengira kotak siap di gudang."
           )}
         </p>
       </Panel>
     );
+  }
   return (
     <Panel
       className="batch-record"
       title={b.code}
       detail={t(
         "Saved batch record · production accountability",
-        "Rekod kelompok tersimpan · tanggungjawab pengeluaran",
+        "Rekod kelompok tersimpan · tanggungjawab pengeluaran"
       )}
       action={<BatchStatus batch={b} lang={lang} />}
     >
@@ -1430,7 +1473,7 @@ function BatchRecord({
           <caption className="sr-only">
             {t(
               "Process log and responsible people",
-              "Log proses dan orang bertanggungjawab",
+              "Log proses dan orang bertanggungjawab"
             )}
           </caption>
           <thead>
@@ -1451,7 +1494,7 @@ function BatchRecord({
               <tr key={i}>
                 <td data-label={t("Process", "Proses")}>
                   <span className="record-process-name">
-                    <span className={"step-number " + (s.done ? "done" : "")}>
+                    <span className={`step-number ${s.done ? "done" : ""}`}>
                       {s.done ? <Check size={13} /> : i + 1}
                     </span>
                     {stepNames(b)[i][lang === "ms" ? 1 : 0]}
@@ -1460,7 +1503,7 @@ function BatchRecord({
                 <td
                   data-label={t(
                     "Person responsible (PIC)",
-                    "Orang bertanggungjawab (PIC)",
+                    "Orang bertanggungjawab (PIC)"
                   )}
                 >
                   {s.pic ? (
@@ -1493,7 +1536,7 @@ function BatchRecord({
       <p className="record-footnote">
         {t(
           "PIC identifies who performed the process; the supervisor who entered it is shown in its history. A recorded process does not imply a QC pass.",
-          "PIC mengenal pasti pelaksana proses; penyelia yang merekod dipaparkan dalam sejarahnya. Proses yang direkod tidak bermaksud QC lulus.",
+          "PIC mengenal pasti pelaksana proses; penyelia yang merekod dipaparkan dalam sejarahnya. Proses yang direkod tidak bermaksud QC lulus."
         )}
       </p>
     </Panel>

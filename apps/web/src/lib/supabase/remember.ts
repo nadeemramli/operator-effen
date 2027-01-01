@@ -5,21 +5,30 @@
  */
 export const SESSION_ONLY_COOKIE = "operator-session-only";
 
-type CookieOptions = { maxAge?: number; expires?: Date | number | string };
+interface CookieOptions {
+  maxAge?: number;
+  expires?: Date | number | string;
+}
 
-/** Drops the expiry from auth cookies for session-only sign-ins; deletions pass through. */
-export function authCookieOptions<T extends CookieOptions | undefined>(
+/**
+ * Drops the expiry from auth cookies for session-only sign-ins; deletions pass through.
+ */
+export const authCookieOptions = <T extends CookieOptions | undefined>(
   options: T,
-  sessionOnly: boolean,
-): T {
-  if (!sessionOnly || !options) return options;
-  const deleting =
+  sessionOnly: boolean
+): T => {
+  if (!sessionOnly || !options) {
+    return options;
+  }
+  const isDeleting =
     (options.maxAge !== undefined && options.maxAge <= 0) ||
     (options.expires !== undefined &&
       new Date(options.expires).getTime() <= Date.now());
-  if (deleting) return options;
+  if (isDeleting) {
+    return options;
+  }
   const { maxAge, expires, ...rest } = options;
   void maxAge;
   void expires;
   return rest as T;
-}
+};

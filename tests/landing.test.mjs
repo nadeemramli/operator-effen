@@ -1,5 +1,4 @@
-// Where a signed-in person lands: the screen for their role on a refresh or a bare
-// address, and the page they return to after signing in.
+// Where a signed-in person lands: the screen for their role on a refresh or a bare address, and the page they return to after signing in.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -8,8 +7,8 @@ import {
   resolveView,
   returnPath,
   views,
-} from "../apps/web/src/lib/landing.ts";
-import { roles } from "../apps/web/src/lib/draft.ts";
+} from "@operator/web/src/lib/landing.ts";
+import { roles } from "@operator/web/src/lib/draft.ts";
 
 test("every role can open its home screen and at least Testing & feedback", () => {
   for (const { id } of roles) {
@@ -53,11 +52,14 @@ test("older view=outbound links open Order management for roles that have it", (
   assert.equal(resolveView("outbound", "outbound"), "orders");
   assert.equal(resolveView("admin", "outbound"), "orders");
   assert.equal(resolveView("management", "outbound"), "overview");
-  assert.ok(!views.some((v) => v.id === "outbound"));
+  assert.ok(views.every((v) => v.id !== "outbound"));
 });
 
 test("the return path after sign-in stays on this site", () => {
-  assert.equal(returnPath("/?view=orders&date=2026-10-03"), "/?view=orders&date=2026-10-03");
+  assert.equal(
+    returnPath("/?view=orders&date=2026-10-03"),
+    "/?view=orders&date=2026-10-03"
+  );
   assert.equal(returnPath("/"), "/");
   assert.equal(returnPath(undefined), "/");
   assert.equal(returnPath(""), "/");
@@ -67,23 +69,39 @@ test("the return path after sign-in stays on this site", () => {
   assert.equal(returnPath("/login?next=/"), "/");
   assert.equal(returnPath("/api/logout"), "/");
   assert.equal(returnPath("/?view=orders\n"), "/");
-  assert.equal(returnPath("/?" + "a".repeat(3000)), "/");
+  assert.equal(returnPath(`/?${"a".repeat(3000)}`), "/");
 });
 
 test("office admin can open Stock-in, Packing and Daily tally, and still opens on Input orders", () => {
-  for (const view of ["warehouse", "packing", "tally", "input", "orders", "overview", "feedback"])
+  for (const view of [
+    "warehouse",
+    "packing",
+    "tally",
+    "input",
+    "orders",
+    "overview",
+    "feedback",
+  ]) {
     assert.ok(allowedViews("admin").includes(view), view);
+  }
   assert.equal(homeView("admin"), "input");
   assert.equal(resolveView("admin", null), "input");
   assert.equal(resolveView("admin", "warehouse"), "warehouse");
   assert.equal(resolveView("admin", "tally"), "tally");
   assert.equal(resolveView("admin", "packing"), "packing");
   // Still not production, trips or reports.
-  for (const view of ["production", "trips", "reports"])
+  for (const view of ["production", "trips", "reports"]) {
     assert.equal(resolveView("admin", view), "input", view);
+  }
 });
 
 test("view-only access for admin: no stock or fulfilment capability was added", async () => {
-  const { roleCapabilities } = await import("../apps/web/src/lib/capabilities.ts");
-  assert.deepEqual(roleCapabilities.admin, ["orders.import", "orders.enter", "sources.read", "feedback.post"]);
+  const { roleCapabilities } =
+    await import("@operator/web/src/lib/capabilities.ts");
+  assert.deepEqual(roleCapabilities.admin, [
+    "orders.import",
+    "orders.enter",
+    "sources.read",
+    "feedback.post",
+  ]);
 });

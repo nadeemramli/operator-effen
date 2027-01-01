@@ -22,7 +22,9 @@ http
       res.writeHead(204, cors);
       return res.end();
     }
-    const route = routes.find(([prefix]) => req.url.startsWith(prefix + "/") || req.url === prefix);
+    const route = routes.find(
+      ([prefix]) => req.url.startsWith(`${prefix}/`) || req.url === prefix
+    );
     if (!route) {
       res.writeHead(404, cors);
       return res.end();
@@ -39,7 +41,7 @@ http
       (up) => {
         res.writeHead(up.statusCode ?? 502, { ...up.headers, ...cors });
         up.pipe(res);
-      },
+      }
     );
     upstream.on("error", () => {
       res.writeHead(502, cors);

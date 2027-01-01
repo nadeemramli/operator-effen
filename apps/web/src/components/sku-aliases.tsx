@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -12,29 +12,24 @@ import {
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { FormError, Panel } from "./draft-primitives";
-import {
-  products,
-  recorderLabel,
-  tr,
-  type Draft,
-  type Lang,
-} from "@/lib/draft";
+import type { ReactNode } from "react";
+import type { Draft, Lang } from "@/lib/draft";
+import type { CatalogEntry, SkuMarket } from "@/lib/awb-import";
 import {
   catalogSections,
   defaultPackageName,
   marketFor,
   packageCatalog,
   skuMarkets,
-  type CatalogEntry,
-  type SkuMarket,
 } from "@/lib/awb-import";
+import { products, recorderLabel, tr } from "@/lib/draft";
 
 type Command = (
   type: string,
   input: Record<string, unknown>,
-  options?: { onError?: (message: string) => void },
+  options?: { onError?: (message: string) => void }
 ) => Promise<Draft | null>;
-type Form = {
+interface Form {
   sku: string;
   name: string;
   product: string;
@@ -42,8 +37,10 @@ type Form = {
   units: string;
   canonical: string;
   reason: string;
-};
-/** What the form is doing: adding (optionally into a section) or editing one entry. */
+}
+/**
+ * What the form is doing: adding (optionally into a section) or editing one entry.
+ */
 type Editor =
   | { mode: "add"; section?: string; form: Form }
   | { mode: "edit"; entry: CatalogEntry; form: Form };
@@ -58,82 +55,92 @@ const blank: Form = {
 };
 const when = (iso: string | undefined, lang: Lang) =>
   iso
-    ? new Date(iso).toLocaleString(lang === "ms" ? "ms-MY" : "en-MY", {
+    ? `${new Date(iso).toLocaleString(lang === "ms" ? "ms-MY" : "en-MY", {
         timeZone: "Asia/Kuala_Lumpur",
         dateStyle: "medium",
         timeStyle: "short",
-      }) + " MYT"
+      })} MYT`
     : "—";
 
 /**
  * Package SKUs (office admin): the package SKU catalogue, grouped by product and market.
- * Built-in SKUs are the starting values; the admin edits, retires or reactivates any SKU
- * and adds new ones. Every later AWB import resolves SKUs through this catalogue. Nothing
- * is deleted: a SKU no longer in use is retired, with its history kept.
+ * Built-in SKUs are the starting values; the admin edits, retires or reactivates any SKU and adds new ones. Every later AWB import resolves SKUs through this catalogue. Nothing is deleted: a SKU no longer in use is retired, with its history kept.
  */
-export function SkuAliasPanel({
+export const SkuAliasPanel = ({
   state,
   lang,
   busy,
   command,
 }: {
-  state: Draft;
-  lang: Lang;
-  busy: boolean;
-  command: Command;
-}) {
+  readonly state: Draft;
+  readonly lang: Lang;
+  readonly busy: boolean;
+  readonly command: Command;
+}) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
-  const [editor, setEditor] = useState<Editor | null>(null),
-    [status, setStatus] = useState<{ entry: CatalogEntry; reason: string } | null>(
-      null,
-    ),
-    [open, setOpen] = useState<string | null>(null),
-    [collapsed, setCollapsed] = useState<string[]>([]),
-    [query, setQuery] = useState(""),
-    [showRetired, setShowRetired] = useState(false),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [status, setStatus] = useState<{
+    entry: CatalogEntry;
+    reason: string;
+  } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [showRetired, setShowRetired] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const catalog = packageCatalog(state.skuAliases);
   const retiredCount = catalog.filter((e) => !e.active).length;
   const q = query.trim().toLowerCase();
-  const visible = catalog.filter(
-    (e) =>
-      (showRetired || e.active) &&
-      (!q ||
-        e.name.toLowerCase().includes(q) ||
-        e.sku.includes(q) ||
-        e.canonical.toLowerCase().includes(q)),
+  const visible = new Set(
+    catalog.filter(
+      (e) =>
+        (showRetired || e.active) &&
+        (!q ||
+          e.name.toLowerCase().includes(q) ||
+          e.sku.includes(q) ||
+          e.canonical.toLowerCase().includes(q))
+    )
   );
-  // Sections come from the whole catalogue, so a section emptied by the filters still
-  // keeps its place and its "Add SKU" button when nothing is being searched.
+  // Sections come from the whole catalogue, so a section emptied by the filters still keeps its place and its "Add SKU" button when nothing is being searched.
   const sections = catalogSections(catalog)
     .map((s) => ({
       ...s,
-      shown: s.entries.filter((e) => visible.includes(e)),
+      shown: s.entries.filter((e) => visible.has(e)),
     }))
-    .filter((s) => s.shown.length || (!q && editor?.mode === "add" && editor.section === s.key));
+    .filter(
+      (s) =>
+        s.shown.length ||
+        (!q && editor?.mode === "add" && editor.section === s.key)
+    );
   const productName = (id: string) =>
     products.find((p) => p.id === id)?.name ?? id;
   const unitsText = (n: number) =>
     t(
       `${n} ${n === 1 ? "unit" : "units"} per package`,
-      `${n} unit setiap pakej`,
+      `${n} unit setiap pakej`
     );
   const clear = () => {
     setError("");
     setNotice("");
   };
-  async function run(
+  const run = async (
     type: string,
     input: Record<string, unknown>,
-    done: string,
-  ) {
+    done: string
+  ) => {
     clear();
     const saved = await command(type, input, { onError: setError });
-    if (saved) setNotice(done);
+    if (saved) {
+      setNotice(done);
+    }
     return !!saved;
-  }
-  function startAdd(section?: { key: string; product: string; market: SkuMarket }) {
+  };
+  const startAdd = (section?: {
+    key: string;
+    product: string;
+    market: SkuMarket;
+  }) => {
     clear();
     setStatus(null);
     setEditor({
@@ -145,9 +152,11 @@ export function SkuAliasPanel({
         market: section?.market ?? "",
       },
     });
-    if (section) setCollapsed((c) => c.filter((k) => k !== section.key));
-  }
-  function startEdit(entry: CatalogEntry) {
+    if (section) {
+      setCollapsed((c) => c.filter((k) => k !== section.key));
+    }
+  };
+  const startEdit = (entry: CatalogEntry) => {
     clear();
     setStatus(null);
     setOpen(null);
@@ -164,55 +173,63 @@ export function SkuAliasPanel({
         reason: "",
       },
     });
-  }
-  function startStatus(entry: CatalogEntry) {
+  };
+  const startStatus = (entry: CatalogEntry) => {
     clear();
     setEditor(null);
     setStatus({ entry, reason: "" });
-  }
-  /** The entry's record, or the built-in SKU itself when nobody has changed it yet. */
+  };
+  /**
+   * The entry's record, or the built-in SKU itself when nobody has changed it yet.
+   */
   const target = (e: CatalogEntry) =>
     e.id
       ? { id: e.id, expectedVersion: e.version }
       : { sku: e.sku, expectedVersion: 0 };
   // Editing names the entry by its current SKU too, so a built-in can be renamed.
   const editTarget = (e: CatalogEntry) => ({ ...target(e), fromSku: e.sku });
-  async function save() {
-    if (!editor) return;
+  const save = async () => {
+    if (!editor) {
+      return;
+    }
     const { form } = editor;
     const sku = form.sku.trim().toLowerCase();
     const editing = editor.mode === "edit" ? editor.entry : null;
     const ok = await run(
       "sku-alias-save",
       {
-        ...(editing ? editTarget(editing) : {}),
+        ...(editing && editTarget(editing)),
         sku,
         name: form.name,
         product: form.product,
         market: form.market,
         units: form.units,
         canonical: form.canonical,
-        ...(editing ? { reason: form.reason } : {}),
+        ...(editing && { reason: form.reason }),
       },
       editing && editing.sku !== sku
         ? t(
             `${editing.sku} renamed to ${sku}. ${editing.sku} is kept as retired; labels still printing it go to review.`,
-            `${editing.sku} ditukar nama kepada ${sku}. ${editing.sku} disimpan sebagai dihentikan; label yang masih mencetaknya masuk semakan.`,
+            `${editing.sku} ditukar nama kepada ${sku}. ${editing.sku} disimpan sebagai dihentikan; label yang masih mencetaknya masuk semakan.`
           )
         : editing
-        ? t(
-            `${sku} updated. Labels read from now on use the new details.`,
-            `${sku} dikemas kini. Label yang dibaca selepas ini menggunakan butiran baharu.`,
-          )
-        : t(
-            `${sku} added. Every later import recognises it.`,
-            `${sku} ditambah. Setiap import selepas ini mengenalinya.`,
-          ),
+          ? t(
+              `${sku} updated. Labels read from now on use the new details.`,
+              `${sku} dikemas kini. Label yang dibaca selepas ini menggunakan butiran baharu.`
+            )
+          : t(
+              `${sku} added. Every later import recognises it.`,
+              `${sku} ditambah. Setiap import selepas ini mengenalinya.`
+            )
     );
-    if (ok) setEditor(null);
-  }
-  async function changeStatus() {
-    if (!status) return;
+    if (ok) {
+      setEditor(null);
+    }
+  };
+  const changeStatus = async () => {
+    if (!status) {
+      return;
+    }
     const { entry, reason } = status;
     const ok = await run(
       entry.active ? "sku-alias-retire" : "sku-alias-reactivate",
@@ -220,15 +237,17 @@ export function SkuAliasPanel({
       entry.active
         ? t(
             `${entry.sku} retired. Labels with it go to review as an unknown SKU.`,
-            `${entry.sku} dihentikan. Label dengannya masuk semakan sebagai SKU tidak dikenali.`,
+            `${entry.sku} dihentikan. Label dengannya masuk semakan sebagai SKU tidak dikenali.`
           )
         : t(
             `${entry.sku} is recognised again.`,
-            `${entry.sku} dikenali semula.`,
-          ),
+            `${entry.sku} dikenali semula.`
+          )
     );
-    if (ok) setStatus(null);
-  }
+    if (ok) {
+      setStatus(null);
+    }
+  };
 
   const formView = (current: Editor) => {
     const { form } = current;
@@ -270,16 +289,16 @@ export function SkuAliasPanel({
               placeholder={t("As printed on the label", "Seperti pada label")}
               onChange={(e) => set({ sku: e.target.value })}
             />
-            {editing && (
+            {!!editing && (
               <small className="sku-field-note">
                 {editing.origin === "built-in"
                   ? t(
                       `Renaming keeps ${editing.sku} as a retired code with its history. Labels still printing it go to review until you reactivate it.`,
-                      `Menukar nama menyimpan ${editing.sku} sebagai kod dihentikan bersama sejarahnya. Label yang masih mencetaknya masuk semakan sehingga anda mengaktifkannya semula.`,
+                      `Menukar nama menyimpan ${editing.sku} sebagai kod dihentikan bersama sejarahnya. Label yang masih mencetaknya masuk semakan sehingga anda mengaktifkannya semula.`
                     )
                   : t(
                       "Change the SKU here if the shop renamed it; labels printing the old code will no longer match.",
-                      "Tukar SKU di sini jika kedai menukar namanya; label yang mencetak kod lama tidak lagi sepadan.",
+                      "Tukar SKU di sini jika kedai menukar namanya; label yang mencetak kod lama tidak lagi sepadan."
                     )}
               </small>
             )}
@@ -290,7 +309,10 @@ export function SkuAliasPanel({
               value={form.name}
               maxLength={80}
               autoComplete="off"
-              placeholder={suggested || t("For example Cavernosil Pakej 8", "Contoh Cavernosil Pakej 8")}
+              placeholder={
+                suggested ||
+                t("For example Cavernosil Pakej 8", "Contoh Cavernosil Pakej 8")
+              }
               onChange={(e) => set({ name: e.target.value })}
             />
           </label>
@@ -315,7 +337,9 @@ export function SkuAliasPanel({
             <select
               className="form-select"
               value={form.market}
-              onChange={(e) => set({ market: e.target.value as SkuMarket | "" })}
+              onChange={(e) =>
+                set({ market: e.target.value as SkuMarket | "" })
+              }
             >
               <option value="">
                 {t("From the SKU", "Ikut SKU")} (
@@ -323,7 +347,9 @@ export function SkuAliasPanel({
               </option>
               {skuMarkets.map((m) => (
                 <option key={m} value={m}>
-                  {m === "MY" ? t("Malaysia (MY)", "Malaysia (MY)") : t("Singapore (SG)", "Singapura (SG)")}
+                  {m === "MY"
+                    ? t("Malaysia (MY)", "Malaysia (MY)")
+                    : t("Singapore (SG)", "Singapura (SG)")}
                 </option>
               ))}
             </select>
@@ -349,7 +375,7 @@ export function SkuAliasPanel({
               onChange={(e) => set({ canonical: e.target.value })}
             />
           </label>
-          {editing && (
+          {!!editing && (
             <label>
               {t("Reason for the change", "Sebab perubahan")}
               <Input
@@ -389,11 +415,11 @@ export function SkuAliasPanel({
         {s.entry.active
           ? t(
               `Why retire ${s.entry.sku}? Labels with it will go to review.`,
-              `Mengapa hentikan ${s.entry.sku}? Label dengannya akan masuk semakan.`,
+              `Mengapa hentikan ${s.entry.sku}? Label dengannya akan masuk semakan.`
             )
           : t(
               `Why reactivate ${s.entry.sku}?`,
-              `Mengapa aktifkan semula ${s.entry.sku}?`,
+              `Mengapa aktifkan semula ${s.entry.sku}?`
             )}
         <Input
           value={s.reason}
@@ -404,7 +430,9 @@ export function SkuAliasPanel({
         />
       </label>
       <Button type="submit" variant="outline" disabled={busy}>
-        {s.entry.active ? t("Retire", "Hentikan") : t("Reactivate", "Aktifkan semula")}
+        {s.entry.active
+          ? t("Retire", "Hentikan")
+          : t("Reactivate", "Aktifkan semula")}
       </Button>
       <Button type="button" variant="ghost" onClick={() => setStatus(null)}>
         {t("Cancel", "Batal")}
@@ -415,7 +443,12 @@ export function SkuAliasPanel({
 
   const detail = (e: CatalogEntry) => {
     const rows: [string, ReactNode][] = [
-      [t("Package code", "Kod pakej"), <span className="mono" key="c">{e.canonical}</span>],
+      [
+        t("Package code", "Kod pakej"),
+        <span className="mono" key="c">
+          {e.canonical}
+        </span>,
+      ],
       [t("Product", "Produk"), productName(e.product)],
       [t("Market", "Pasaran"), e.market],
       [
@@ -427,15 +460,30 @@ export function SkuAliasPanel({
           : t("Added here", "Ditambah di sini"),
       ],
     ];
-    if (e.seed && e.id)
+    if (e.seed && e.id) {
       rows.push([
         t("Built-in values", "Nilai terbina dalam"),
         `${productName(e.seed.product)} · ${unitsText(e.seed.units)} · ${e.seed.canonical}`,
       ]);
-    if (e.renamedTo) rows.push([t("Renamed to", "Ditukar nama kepada"), e.renamedTo]);
-    if (e.renamedFrom) rows.push([t("Renamed from", "Ditukar nama daripada"), e.renamedFrom]);
-    if (e.createdAt) rows.push([t("Record created", "Rekod dicipta"), when(e.createdAt, lang)]);
-    if (e.updatedAt) rows.push([t("Last updated", "Kemas kini terakhir"), when(e.updatedAt, lang)]);
+    }
+    if (e.renamedTo) {
+      rows.push([t("Renamed to", "Ditukar nama kepada"), e.renamedTo]);
+    }
+    if (e.renamedFrom) {
+      rows.push([t("Renamed from", "Ditukar nama daripada"), e.renamedFrom]);
+    }
+    if (e.createdAt) {
+      rows.push([
+        t("Record created", "Rekod dicipta"),
+        when(e.createdAt, lang),
+      ]);
+    }
+    if (e.updatedAt) {
+      rows.push([
+        t("Last updated", "Kemas kini terakhir"),
+        when(e.updatedAt, lang),
+      ]);
+    }
     const kind = (k: string) =>
       ({
         created: t("Added", "Ditambah"),
@@ -456,28 +504,32 @@ export function SkuAliasPanel({
         </dl>
         {e.history.length ? (
           <ol className="sku-history">
-            {[...e.history].reverse().map((h, i) => (
+            {[...e.history].toReversed().map((h, i) => (
               <li key={i}>
                 <span>
                   <strong>{kind(h.kind)}</strong> · {when(h.at, lang)}
                   {h.recordedBy ? ` · ${recorderLabel(h.recordedBy)}` : ""}
                 </span>
-                {Object.keys(h.changes).length > 0 && h.kind !== "retired" && h.kind !== "reactivated" && (
-                  <small>
-                    {Object.entries(h.changes)
-                      .map(([k, [a, b]]) => (a ? `${k}: ${a} → ${b}` : `${k}: ${b}`))
-                      .join(" · ")}
-                  </small>
-                )}
-                {h.reason && <small>“{h.reason}”</small>}
+                {Object.keys(h.changes).length > 0 &&
+                  h.kind !== "retired" &&
+                  h.kind !== "reactivated" && (
+                    <small>
+                      {Object.entries(h.changes)
+                        .map(([k, [a, b]]) =>
+                          a ? `${k}: ${a} → ${b}` : `${k}: ${b}`
+                        )
+                        .join(" · ")}
+                    </small>
+                  )}
+                {!!h.reason && <small>“{h.reason}”</small>}
               </li>
             ))}
           </ol>
         ) : (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-muted-foreground text-xs">
             {t(
               "Unchanged since it was built in.",
-              "Tidak berubah sejak terbina dalam.",
+              "Tidak berubah sejak terbina dalam."
             )}
           </p>
         )}
@@ -486,20 +538,24 @@ export function SkuAliasPanel({
   };
 
   const row = (e: CatalogEntry) => {
-    const expanded = open === e.sku;
+    const isExpanded = open === e.sku;
     const detailId = `sku-detail-${e.sku}`;
-    const editingThis = editor?.mode === "edit" && editor.entry.sku === e.sku;
+    const isEditingThis = editor?.mode === "edit" && editor.entry.sku === e.sku;
     return (
-      <li key={e.sku} className={"sku-row" + (e.active ? "" : " retired")}>
+      <li key={e.sku} className={`sku-row${e.active ? "" : "retired"}`}>
         <div className="sku-row-main">
           <button
             type="button"
             className="sku-row-toggle"
-            aria-expanded={expanded}
+            aria-expanded={isExpanded}
             aria-controls={detailId}
-            onClick={() => setOpen(expanded ? null : e.sku)}
+            onClick={() => setOpen(isExpanded ? null : e.sku)}
           >
-            {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            {isExpanded ? (
+              <ChevronDown size={16} />
+            ) : (
+              <ChevronRight size={16} />
+            )}
             <span className="sku-row-text">
               <strong>{e.name}</strong>
               <small>
@@ -508,7 +564,9 @@ export function SkuAliasPanel({
             </span>
           </button>
           <span className="sku-row-units">{unitsText(e.units)}</span>
-          <span className={"status-pill " + (e.active ? "tone-success" : "tone-warning")}>
+          <span
+            className={`status-pill ${e.active ? "tone-success" : "tone-warning"}`}
+          >
             {e.active ? t("Active", "Aktif") : t("Retired", "Dihentikan")}
           </span>
           <span className="sku-row-actions">
@@ -544,11 +602,9 @@ export function SkuAliasPanel({
             </Button>
           </span>
         </div>
-        {editor && editingThis && formView(editor)}
+        {!!editor && isEditingThis ? formView(editor) : null}
         {status?.entry.sku === e.sku && statusView(status)}
-        {expanded && (
-          <div id={detailId}>{detail(e)}</div>
-        )}
+        {isExpanded ? <div id={detailId}>{detail(e)}</div> : null}
       </li>
     );
   };
@@ -558,7 +614,7 @@ export function SkuAliasPanel({
       title={t("Package SKUs", "SKU pakej")}
       detail={t(
         "Every package SKU printed on AWB labels, by product and market. Edit, retire or add a SKU here: every later import follows this catalogue. Nothing is deleted; a retired SKU keeps its history.",
-        "Setiap SKU pakej yang dicetak pada label AWB, mengikut produk dan pasaran. Sunting, hentikan atau tambah SKU di sini: setiap import selepas ini mengikut katalog ini. Tiada yang dipadam; SKU yang dihentikan mengekalkan sejarahnya.",
+        "Setiap SKU pakej yang dicetak pada label AWB, mengikut produk dan pasaran. Sunting, hentikan atau tambah SKU di sini: setiap import selepas ini mengikut katalog ini. Tiada yang dipadam; SKU yang dihentikan mengekalkan sejarahnya."
       )}
       action={
         <Button
@@ -591,13 +647,16 @@ export function SkuAliasPanel({
               checked={showRetired}
               onChange={(e) => setShowRetired(e.target.checked)}
             />
-            {t(`Show retired (${retiredCount})`, `Tunjuk yang dihentikan (${retiredCount})`)}
+            {t(
+              `Show retired (${retiredCount})`,
+              `Tunjuk yang dihentikan (${retiredCount})`
+            )}
           </label>
         </div>
         {/* An open form shows its own error beside its fields. */}
         {!editor && !status && <FormError message={error} />}
-        {notice && (
-          <p className="text-sm text-success" role="status">
+        {!!notice && (
+          <p className="text-success text-sm" role="status">
             {notice}
           </p>
         )}
@@ -618,16 +677,22 @@ export function SkuAliasPanel({
                       aria-controls={bodyId}
                       onClick={() =>
                         setCollapsed((c) =>
-                          c.includes(s.key) ? c.filter((k) => k !== s.key) : [...c, s.key],
+                          c.includes(s.key)
+                            ? c.filter((k) => k !== s.key)
+                            : [...c, s.key]
                         )
                       }
                     >
-                      {isCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+                      {isCollapsed ? (
+                        <ChevronRight size={16} />
+                      ) : (
+                        <ChevronDown size={16} />
+                      )}
                       <strong>{s.title}</strong>
                       <small>
                         {t(
                           `${count} ${count === 1 ? "package" : "packages"}`,
-                          `${count} pakej`,
+                          `${count} pakej`
                         )}
                       </small>
                     </button>
@@ -636,7 +701,10 @@ export function SkuAliasPanel({
                       variant="outline"
                       size="sm"
                       disabled={busy}
-                      aria-label={t(`Add SKU to ${s.title}`, `Tambah SKU ke ${s.title}`)}
+                      aria-label={t(
+                        `Add SKU to ${s.title}`,
+                        `Tambah SKU ke ${s.title}`
+                      )}
                       onClick={() => startAdd(s)}
                     >
                       <Plus size={14} />
@@ -645,7 +713,9 @@ export function SkuAliasPanel({
                   </header>
                   {!isCollapsed && (
                     <div id={bodyId}>
-                      {editor?.mode === "add" && editor.section === s.key && formView(editor)}
+                      {editor?.mode === "add" &&
+                        editor.section === s.key &&
+                        formView(editor)}
                       <ul className="sku-rows">{s.shown.map(row)}</ul>
                     </div>
                   )}
@@ -654,19 +724,19 @@ export function SkuAliasPanel({
             })}
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-muted-foreground text-sm">
             {q
               ? t(
                   "No package SKU matches this search.",
-                  "Tiada SKU pakej sepadan dengan carian ini.",
+                  "Tiada SKU pakej sepadan dengan carian ini."
                 )
               : t(
                   "No active package SKUs. Show retired ones, or add a SKU.",
-                  "Tiada SKU pakej aktif. Tunjuk yang dihentikan, atau tambah SKU.",
+                  "Tiada SKU pakej aktif. Tunjuk yang dihentikan, atau tambah SKU."
                 )}
           </p>
         )}
       </div>
     </Panel>
   );
-}
+};

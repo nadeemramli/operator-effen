@@ -7,13 +7,13 @@ type Db = Awaited<ReturnType<typeof supabaseServer>>;
  * tracking never gets in the way of work: every failure is swallowed, including a backend
  * that has not had 20261116090000_operator_usage.sql applied.
  */
-export async function logUsage(
+export const logUsage = async (
   db: Db,
   workspaceId: string,
   kind: "view" | "failed",
   detail: string,
-  profileId?: string,
-): Promise<boolean> {
+  profileId?: string
+): Promise<boolean> => {
   try {
     const { error } = await db.rpc("operator_log_usage", {
       p_workspace: workspaceId,
@@ -25,4 +25,4 @@ export async function logUsage(
   } catch {
     return false;
   }
-}
+};

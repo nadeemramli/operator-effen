@@ -14,6 +14,9 @@ importers:
       '@next/eslint-plugin-next':
         specifier: ^16.5.3
         version: 16.5.3(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))
+      '@operator/web':
+        specifier: workspace:*
+        version: link:apps/web
       '@typescript-eslint/eslint-plugin':
         specifier: ^8.79.0
         version: 8.79.0(@typescript-eslint/parser@8.79.0(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3))(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@6.0.3)

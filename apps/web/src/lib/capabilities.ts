@@ -39,7 +39,9 @@ export const memberRoles: MemberRole[] = [
   "packer",
   "driver",
 ];
-/** Only these roles may hold an all-sites membership. */
+/**
+ * Only these roles may hold an all-sites membership.
+ */
 export const crossSiteRoles: MemberRole[] = ["admin", "hr", "management"];
 export const roleCapabilities: Record<MemberRole, Capability[]> = {
   production: [
@@ -86,20 +88,53 @@ export const commandRules: Record<
   { capability: Capability; stateKeys: string[] }
 > = {
   batch: { capability: "production.plan", stateKeys: ["batches", "events"] },
-  "route-review": { capability: "production.plan", stateKeys: ["batches", "events"] },
+  "route-review": {
+    capability: "production.plan",
+    stateKeys: ["batches", "events"],
+  },
   step: { capability: "production.plan", stateKeys: ["batches", "events"] },
   transfer: { capability: "production.plan", stateKeys: ["batches", "events"] },
-  "batch-cancel": { capability: "production.plan", stateKeys: ["batches", "events"] },
-  "batch-correct": { capability: "production.plan", stateKeys: ["batches", "events"] },
+  "batch-cancel": {
+    capability: "production.plan",
+    stateKeys: ["batches", "events"],
+  },
+  "batch-correct": {
+    capability: "production.plan",
+    stateKeys: ["batches", "events"],
+  },
   machine: { capability: "stage.record", stateKeys: ["batches", "events"] },
-  "stage-rework": { capability: "stage.record", stateKeys: ["batches", "events"] },
-  "stage-skip": { capability: "stage.record", stateKeys: ["batches", "events"] },
-  "change-step-pic": { capability: "stage.correct", stateKeys: ["batches", "events"] },
-  "stage-correct": { capability: "stage.correct", stateKeys: ["batches", "events"] },
-  "machine-create": { capability: "machines.manage", stateKeys: ["machines", "events"] },
-  "machine-update": { capability: "machines.manage", stateKeys: ["machines", "events"] },
-  "machine-deactivate": { capability: "machines.manage", stateKeys: ["machines", "events"] },
-  "machine-reactivate": { capability: "machines.manage", stateKeys: ["machines", "events"] },
+  "stage-rework": {
+    capability: "stage.record",
+    stateKeys: ["batches", "events"],
+  },
+  "stage-skip": {
+    capability: "stage.record",
+    stateKeys: ["batches", "events"],
+  },
+  "change-step-pic": {
+    capability: "stage.correct",
+    stateKeys: ["batches", "events"],
+  },
+  "stage-correct": {
+    capability: "stage.correct",
+    stateKeys: ["batches", "events"],
+  },
+  "machine-create": {
+    capability: "machines.manage",
+    stateKeys: ["machines", "events"],
+  },
+  "machine-update": {
+    capability: "machines.manage",
+    stateKeys: ["machines", "events"],
+  },
+  "machine-deactivate": {
+    capability: "machines.manage",
+    stateKeys: ["machines", "events"],
+  },
+  "machine-reactivate": {
+    capability: "machines.manage",
+    stateKeys: ["machines", "events"],
+  },
   receive: { capability: "stock.receive", stateKeys: ["cartons", "events"] },
   "receive-ady": {
     capability: "stock.receive",
@@ -115,20 +150,38 @@ export const commandRules: Record<
   },
   // "Count stock" adds to a carton's balance; "Recount" resets it. Both are adjustments
   // (20261028090000_operator_stock_add_recount.sql; the physical-count `count` rule is gone).
-  "stock-add": { capability: "stock.receive", stateKeys: ["adjustments", "events"] },
+  "stock-add": {
+    capability: "stock.receive",
+    stateKeys: ["adjustments", "events"],
+  },
   recount: { capability: "stock.adjust", stateKeys: ["adjustments", "events"] },
   return: { capability: "stock.receive", stateKeys: ["returns", "events"] },
-  adjust: { capability: "stock.adjust", stateKeys: ["adjustments", "counts", "events"] },
-  "recount-ady": { capability: "stock.adjust", stateKeys: ["adjustments", "events"] },
+  adjust: {
+    capability: "stock.adjust",
+    stateKeys: ["adjustments", "counts", "events"],
+  },
+  "recount-ady": {
+    capability: "stock.adjust",
+    stateKeys: ["adjustments", "events"],
+  },
   order: { capability: "orders.enter", stateKeys: ["orders", "events"] },
   "edit-order": { capability: "orders.enter", stateKeys: ["orders", "events"] },
-  "review-order": { capability: "orders.enter", stateKeys: ["orders", "events"] },
-  "split-order": { capability: "orders.enter", stateKeys: ["orders", "events"] },
+  "review-order": {
+    capability: "orders.enter",
+    stateKeys: ["orders", "events"],
+  },
+  "split-order": {
+    capability: "orders.enter",
+    stateKeys: ["orders", "events"],
+  },
   "remove-order": {
     capability: "orders.enter",
     stateKeys: ["orders", "awbImports", "events"],
   },
-  "import-save": { capability: "orders.import", stateKeys: ["awbImports", "events"] },
+  "import-save": {
+    capability: "orders.import",
+    stateKeys: ["awbImports", "events"],
+  },
   "import-release": {
     capability: "orders.import",
     stateKeys: ["awbImports", "orders", "events"],
@@ -143,19 +196,43 @@ export const commandRules: Record<
   },
   // Package SKU catalogue for AWB imports: custom SKUs and built-in overrides
   // (20261020090000_operator_sku_aliases.sql; same commands and state key).
-  "sku-alias-save": { capability: "orders.import", stateKeys: ["skuAliases", "events"] },
-  "sku-alias-retire": { capability: "orders.import", stateKeys: ["skuAliases", "events"] },
+  "sku-alias-save": {
+    capability: "orders.import",
+    stateKeys: ["skuAliases", "events"],
+  },
+  "sku-alias-retire": {
+    capability: "orders.import",
+    stateKeys: ["skuAliases", "events"],
+  },
   "sku-alias-reactivate": {
     capability: "orders.import",
     stateKeys: ["skuAliases", "events"],
   },
-  "sort-count": { capability: "outbound.fulfil", stateKeys: ["sortCounts", "events"] },
-  "assign-package": { capability: "outbound.fulfil", stateKeys: ["orders", "events"] },
-  "assign-orders": { capability: "outbound.fulfil", stateKeys: ["orders", "events"] },
-  "print-orders": { capability: "outbound.fulfil", stateKeys: ["orders", "events"] },
-  "move-orders": { capability: "outbound.fulfil", stateKeys: ["orders", "events"] },
+  "sort-count": {
+    capability: "outbound.fulfil",
+    stateKeys: ["sortCounts", "events"],
+  },
+  "assign-package": {
+    capability: "outbound.fulfil",
+    stateKeys: ["orders", "events"],
+  },
+  "assign-orders": {
+    capability: "outbound.fulfil",
+    stateKeys: ["orders", "events"],
+  },
+  "print-orders": {
+    capability: "outbound.fulfil",
+    stateKeys: ["orders", "events"],
+  },
+  "move-orders": {
+    capability: "outbound.fulfil",
+    stateKeys: ["orders", "events"],
+  },
   print: { capability: "outbound.fulfil", stateKeys: ["orders", "events"] },
-  "issue-orders": { capability: "outbound.fulfil", stateKeys: ["issues", "events"] },
+  "issue-orders": {
+    capability: "outbound.fulfil",
+    stateKeys: ["issues", "events"],
+  },
   issue: { capability: "outbound.fulfil", stateKeys: ["issues", "events"] },
   pack: { capability: "outbound.fulfil", stateKeys: ["orders", "events"] },
   "pack-own": { capability: "packing.record", stateKeys: ["orders", "events"] },
@@ -182,15 +259,17 @@ export const grantableRoles: Partial<Record<MemberRole, MemberRole[]>> = {
   intake: ["packer", "driver"],
   outbound: ["packer", "driver"],
 };
-/** Role ceiling, optionally narrowed by the site's policy for that role. */
-export function effectiveCapabilities(
+/**
+ * Role ceiling, optionally narrowed by the site's policy for that role.
+ */
+export const effectiveCapabilities = (
   role: string,
-  sitePolicy?: unknown,
-): Capability[] {
+  sitePolicy?: unknown
+): Capability[] => {
   const ceiling = roleCapabilities[role as MemberRole] ?? [];
   const policy = (sitePolicy ?? {}) as Record<string, unknown>;
   const narrowed = policy[role];
   return Array.isArray(narrowed)
     ? ceiling.filter((c) => narrowed.includes(c))
     : [...ceiling];
-}
+};
