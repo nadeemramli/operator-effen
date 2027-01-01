@@ -3,18 +3,21 @@ import {
   needsOcr,
   pageLimit,
   pagesNeedingAwbOcr,
-  type ParsedPage,
 } from "./awb-import";
+import { errorMessage } from "./error-message.ts";
+import type { ParsedPage } from "./awb-import";
 
-export async function readAwbPdf(
+export const readAwbPdf = async (
   file: File,
   fileId: string,
   progress: (page: number, total: number, ocr: boolean) => void,
   signal: AbortSignal,
   forceOcr = false,
-  /** Pages already read from earlier files of the same upload. */
-  pagesBefore = 0,
-) {
+  /**
+   * Pages already read from earlier files of the same upload.
+   */
+  pagesBefore = 0
+) => {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdf.worker.min.mjs";
   const task = pdfjs.getDocument({
@@ -22,8 +25,7 @@ export async function readAwbPdf(
   });
   const doc = await task.promise;
   let worker:
-    | Awaited<ReturnType<typeof import("tesseract.js").createWorker>>
-    | undefined;
+    Awaited<ReturnType<typeof import("tesseract.js").createWorker>> | undefined;
   const abort = () => {
     void worker?.terminate();
     void task.destroy();
@@ -31,7 +33,7 @@ export async function readAwbPdf(
   signal.addEventListener("abort", abort, { once: true });
   const pages: ParsedPage[] = [];
   const ocr = async (
-    page: Awaited<ReturnType<typeof doc.getPage>>,
+    page: Awaited<ReturnType<typeof doc.getPage>>
   ): Promise<string> => {
     if (!worker) {
       const { createWorker } = await import("tesseract.js");
@@ -47,7 +49,7 @@ export async function readAwbPdf(
     const base = page.getViewport({ scale: 1 });
     const scale = Math.min(
       2.5,
-      Math.sqrt(5000000 / (base.width * base.height)),
+      Math.sqrt(5_000_000 / (base.width * base.height))
     );
     const viewport = page.getViewport({ scale });
     const canvas = document.createElement("canvas");
@@ -63,13 +65,14 @@ export async function readAwbPdf(
   };
   try {
     // Checked before any page is read, so an oversized upload fails in seconds, not after OCR.
-    if (pagesBefore + doc.numPages > pageLimit)
+    if (pagesBefore + doc.numPages > pageLimit) {
       throw new Error(
-        `Use up to ${pageLimit} PDF pages per upload: ${file.name} has ${doc.numPages} pages` +
-          (pagesBefore ? ` and ${pagesBefore} are already chosen.` : ".") +
-          " Split the labels into two uploads.",
+        `Use up to ${pageLimit} PDF pages per upload: ${file.name} has ${doc.numPages} pages${
+          pagesBefore ? ` and ${pagesBefore} are already chosen.` : "."
+        } Split the labels into two uploads.`
       );
-    for (let i = 1; i <= doc.numPages; i++) {
+    }
+    for (let i = 1; i <= doc.numPages; i += 1) {
       signal.throwIfAborted();
       progress(i, doc.numPages, false);
       try {
@@ -77,7 +80,7 @@ export async function readAwbPdf(
         const content = await page.getTextContent();
         const items = content.items.filter(
           (v): v is import("pdfjs-dist/types/src/display/api").TextItem =>
-            "str" in v,
+            "str" in v
         );
         const grouped: { y: number; items: typeof items }[] = [];
         for (const item of items) {
@@ -90,12 +93,12 @@ export async function readAwbPdf(
           line.items.push(item);
         }
         let text = grouped
-          .sort((a, b) => b.y - a.y)
+          .toSorted((a, b) => b.y - a.y)
           .map((l) =>
             l.items
-              .sort((a, b) => a.transform[4] - b.transform[4])
+              .toSorted((a, b) => a.transform[4] - b.transform[4])
               .map((x) => x.str)
-              .join(" "),
+              .join(" ")
           )
           .join("\n");
         let method: "text" | "ocr" = "text";
@@ -116,8 +119,9 @@ export async function readAwbPdf(
           method: "text",
           error: "Page could not be read; review original PDF",
         });
-        if (error instanceof Error && /password/i.test(error.message))
+        if (/password/iu.test(errorMessage(error, ""))) {
           throw error;
+        }
       }
     }
     // Second pass: a page with an order reference whose tracking number is nowhere in the
@@ -145,4 +149,4 @@ export async function readAwbPdf(
     await worker?.terminate();
     await task.destroy();
   }
-}
+};

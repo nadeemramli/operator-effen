@@ -3,8 +3,6 @@ import { useState } from "react";
 import { Camera, Clock, ImageIcon, Plus, Truck, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Empty, Metric, Panel, type FormSpec } from "./draft-primitives";
-import { TripPhoto } from "./trip-photo";
 import {
   MAX_ASSISTANTS,
   MAX_DROPOFFS,
@@ -12,28 +10,30 @@ import {
   today,
   tr,
   tripAssistants,
-  type Draft,
-  type Lang,
-  type Trip,
 } from "@/lib/draft";
+import { Empty, Metric, Panel } from "./draft-primitives";
+import { TripPhoto } from "./trip-photo";
+import type { FormSpec } from "./draft-primitives";
+import type { Draft, Lang, Trip } from "@/lib/draft";
 
 const nowMyt = () => toMyt(new Date().toISOString());
 const time = (iso?: string) => (iso ? toMyt(iso).slice(11, 16) : "—");
 const duration = (lang: Lang, trip: Trip) => {
-  if (!trip.arriveAt) return "—";
+  if (!trip.arriveAt) {
+    return "—";
+  }
   const minutes = Math.round(
-    (Date.parse(trip.arriveAt) - Date.parse(trip.pickupAt)) / 60000,
+    (Date.parse(trip.arriveAt) - Date.parse(trip.pickupAt)) / 60_000
   );
-  const h = Math.floor(minutes / 60),
-    m = minutes % 60;
-  return (h ? `${h} ${tr(lang, "h", "j")} ` : "") + `${m} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h ? `${h} ${tr(lang, "h", "j")} ` : ""}${m} min`;
 };
 
 /**
- * Drivers log trips on a shared sign-in: driver and assistant names, pickup and arrival
- * time, and a photo. Supervisors and management with trips.read see every trip at the site.
+ * Drivers log trips on a shared sign-in: driver and assistant names, pickup and arrival time, and a photo. Supervisors and management with trips.read see every trip at the site.
  */
-export function DriverTrips({
+export const DriverTrips = ({
   state,
   lang,
   canLog,
@@ -44,17 +44,19 @@ export function DriverTrips({
   show,
   onDate,
 }: {
-  /** Tells the app which day is listed, so it can load that day's older trips. */
-  onDate?: (date: string) => void;
-  state: Draft;
-  lang: Lang;
-  canLog: boolean;
-  canReview: boolean;
-  userId?: string;
-  member: boolean;
-  workspace?: string;
-  show: (spec: FormSpec) => void;
-}) {
+  /**
+   * Tells the app which day is listed, so it can load that day's older trips.
+   */
+  readonly onDate?: (date: string) => void;
+  readonly state: Draft;
+  readonly lang: Lang;
+  readonly canLog: boolean;
+  readonly canReview: boolean;
+  readonly userId?: string;
+  readonly member: boolean;
+  readonly workspace?: string;
+  readonly show: (spec: FormSpec) => void;
+}) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
   const [date, setDate] = useState(today);
   const trips = state.trips ?? [];
@@ -76,7 +78,7 @@ export function DriverTrips({
       title: t("Log a trip", "Rekod perjalanan"),
       description: t(
         "Record your own trip in Malaysia time. Saved times cannot be changed, so check them first. You can add the arrival time and photo later.",
-        "Rekod perjalanan anda dalam waktu Malaysia. Masa yang disimpan tidak boleh diubah, jadi semak dahulu. Masa tiba dan gambar boleh ditambah kemudian.",
+        "Rekod perjalanan anda dalam waktu Malaysia. Masa yang disimpan tidak boleh diubah, jadi semak dahulu. Masa tiba dan gambar boleh ditambah kemudian."
       ),
       fields: [
         {
@@ -84,7 +86,7 @@ export function DriverTrips({
           label: t("Driver name", "Nama pemandu"),
           hint: t(
             "Your own name. Drivers share this sign-in, so every trip names its driver.",
-            "Nama anda sendiri. Pemandu berkongsi log masuk ini, jadi setiap perjalanan menamakan pemandunya.",
+            "Nama anda sendiri. Pemandu berkongsi log masuk ini, jadi setiap perjalanan menamakan pemandunya."
           ),
         },
         {
@@ -95,7 +97,7 @@ export function DriverTrips({
           required: false,
           hint: t(
             "Leave blank if you drove alone. Use “Add another” for each extra assistant.",
-            "Biarkan kosong jika memandu seorang. Gunakan “Tambah lagi” untuk setiap pembantu tambahan.",
+            "Biarkan kosong jika memandu seorang. Gunakan “Tambah lagi” untuk setiap pembantu tambahan."
           ),
         },
         {
@@ -111,7 +113,7 @@ export function DriverTrips({
           required: false,
           hint: t(
             "Leave blank until you arrive.",
-            "Biarkan kosong sehingga anda tiba.",
+            "Biarkan kosong sehingga anda tiba."
           ),
         },
         photoField,
@@ -121,7 +123,7 @@ export function DriverTrips({
           required: false,
           hint: t(
             "For example where you went or what you collected.",
-            "Contohnya destinasi atau barang yang diambil.",
+            "Contohnya destinasi atau barang yang diambil."
           ),
         },
       ],
@@ -135,12 +137,15 @@ export function DriverTrips({
         : t("Log arrival", "Rekod ketibaan"),
       description: t(
         "Only missing details can be added. Saved values cannot be changed.",
-        "Hanya maklumat yang belum diisi boleh ditambah. Nilai yang disimpan tidak boleh diubah.",
+        "Hanya maklumat yang belum diisi boleh ditambah. Nilai yang disimpan tidak boleh diubah."
       ),
       hidden: { id: trip.id },
       summary: [
         { label: t("Driver", "Pemandu"), value: trip.driver },
-        { label: t("Pickup", "Ambil"), value: toMyt(trip.pickupAt).replace("T", " ") },
+        {
+          label: t("Pickup", "Ambil"),
+          value: toMyt(trip.pickupAt).replace("T", " "),
+        },
         {
           label: t("Assistant", "Pembantu"),
           value: tripAssistants(trip).join(", ") || t("None", "Tiada"),
@@ -161,7 +166,8 @@ export function DriverTrips({
       ],
       submit: t("Save", "Simpan"),
     });
-  const ownOpen = (trip: Trip) => canLog && mine(trip) && (!trip.arriveAt || !trip.photo);
+  const ownOpen = (trip: Trip) =>
+    canLog && mine(trip) && (!trip.arriveAt || !trip.photo);
   // Drop-offs: the trip's own sign-in, open or already arrived, up to the limit.
   const canDrop = (trip: Trip) =>
     canLog && mine(trip) && (trip.dropoffs?.length ?? 0) < MAX_DROPOFFS;
@@ -171,12 +177,15 @@ export function DriverTrips({
       title: t("Log a drop-off", "Rekod penghantaran"),
       description: t(
         "Each drop-off needs its actual time and a photo as proof. Saved drop-offs cannot be changed.",
-        "Setiap penghantaran memerlukan masa sebenar dan gambar sebagai bukti. Penghantaran yang disimpan tidak boleh diubah.",
+        "Setiap penghantaran memerlukan masa sebenar dan gambar sebagai bukti. Penghantaran yang disimpan tidak boleh diubah."
       ),
       hidden: { id: trip.id },
       summary: [
         { label: t("Driver", "Pemandu"), value: trip.driver },
-        { label: t("Pickup", "Ambil"), value: toMyt(trip.pickupAt).replace("T", " ") },
+        {
+          label: t("Pickup", "Ambil"),
+          value: toMyt(trip.pickupAt).replace("T", " "),
+        },
         {
           label: t("Drop-offs so far", "Penghantaran setakat ini"),
           value: String(trip.dropoffs?.length ?? 0),
@@ -189,12 +198,19 @@ export function DriverTrips({
           type: "datetime-local",
           value: nowMyt(),
         },
-        { ...photoField, label: t("Drop-off photo", "Gambar penghantaran"), required: true },
+        {
+          ...photoField,
+          label: t("Drop-off photo", "Gambar penghantaran"),
+          required: true,
+        },
         {
           name: "note",
           label: t("Note", "Catatan"),
           required: false,
-          hint: t("For example the shop or address.", "Contohnya kedai atau alamat."),
+          hint: t(
+            "For example the shop or address.",
+            "Contohnya kedai atau alamat."
+          ),
         },
       ],
       submit: t("Save drop-off", "Simpan penghantaran"),
@@ -209,7 +225,7 @@ export function DriverTrips({
           <li key={d.id}>
             <span>
               {i + 1}. {time(d.at)}
-              {d.note ? " · " + d.note : ""}
+              {d.note ? ` · ${d.note}` : ""}
             </span>
             <TripPhoto path={d.photo} lang={lang} />
           </li>
@@ -230,7 +246,7 @@ export function DriverTrips({
               onDate?.(event.target.value);
             }}
           />
-          {date && (
+          {!!date && (
             <Button
               variant="ghost"
               size="sm"
@@ -243,7 +259,7 @@ export function DriverTrips({
             </Button>
           )}
         </label>
-        {canLog && (
+        {!!canLog && (
           <Button className="action-primary" onClick={logTrip}>
             <Truck size={16} />
             {t("Log a trip", "Rekod perjalanan")}
@@ -254,7 +270,7 @@ export function DriverTrips({
         <Metric
           label={t("Trips", "Perjalanan")}
           value={listed.length}
-          detail={date ? date : t("All dates", "Semua tarikh")}
+          detail={date || t("All dates", "Semua tarikh")}
         />
         <Metric
           label={t("On the road", "Dalam perjalanan")}
@@ -277,7 +293,7 @@ export function DriverTrips({
           title={t("On the road", "Dalam perjalanan")}
           detail={t(
             "Log the arrival time when the trip ends.",
-            "Rekod masa tiba apabila perjalanan tamat.",
+            "Rekod masa tiba apabila perjalanan tamat."
           )}
         >
           <div className="trip-cards">
@@ -289,10 +305,11 @@ export function DriverTrips({
                     {toMyt(trip.pickupAt).replace("T", " ")}
                   </strong>
                   <small>
-                    {trip.driver + " · "}
+                    {`${trip.driver} · `}
                     <UserRound size={12} />{" "}
-                    {tripAssistants(trip).join(", ") || t("No assistant", "Tiada pembantu")}
-                    {trip.note ? " · " + trip.note : ""}
+                    {tripAssistants(trip).join(", ") ||
+                      t("No assistant", "Tiada pembantu")}
+                    {trip.note ? ` · ${trip.note}` : ""}
                   </small>
                   {dropoffList(trip)}
                 </div>
@@ -304,7 +321,10 @@ export function DriverTrips({
                     </Button>
                   )}
                   {ownOpen(trip) && (
-                    <Button className="action-primary" onClick={() => addToTrip(trip)}>
+                    <Button
+                      className="action-primary"
+                      onClick={() => addToTrip(trip)}
+                    >
                       {t("Log arrival", "Rekod ketibaan")}
                     </Button>
                   )}
@@ -322,7 +342,7 @@ export function DriverTrips({
         }
         detail={t(
           "Malaysia time. Each trip names its driver and assistant.",
-          "Waktu Malaysia. Setiap perjalanan menamakan pemandu dan pembantunya.",
+          "Waktu Malaysia. Setiap perjalanan menamakan pemandu dan pembantunya."
         )}
       >
         {listed.length ? (
@@ -339,7 +359,7 @@ export function DriverTrips({
                   <th>{t("Photo", "Gambar")}</th>
                   <th>{t("Drop-offs", "Penghantaran")}</th>
                   <th>{t("Note", "Catatan")}</th>
-                  {canLog && <th />}
+                  {!!canLog && <th />}
                 </tr>
               </thead>
               <tbody>
@@ -362,16 +382,24 @@ export function DriverTrips({
                     </td>
                     <td>{dropoffList(trip) ?? "—"}</td>
                     <td>{trip.note || "—"}</td>
-                    {canLog && (
+                    {!!canLog && (
                       <td>
                         {canDrop(trip) && (
-                          <Button variant="outline" size="sm" onClick={() => addDropoff(trip)}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => addDropoff(trip)}
+                          >
                             <Plus size={14} />
                             {t("Drop-off", "Penghantaran")}
                           </Button>
                         )}
                         {ownOpen(trip) && (
-                          <Button variant="outline" size="sm" onClick={() => addToTrip(trip)}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => addToTrip(trip)}
+                          >
                             {trip.arriveAt ? (
                               <>
                                 <Camera size={14} />
@@ -394,12 +422,15 @@ export function DriverTrips({
             {canLog
               ? t(
                   "No trips for this date. Use “Log a trip” when you pick up.",
-                  "Tiada perjalanan pada tarikh ini. Gunakan “Rekod perjalanan” semasa mengambil.",
+                  "Tiada perjalanan pada tarikh ini. Gunakan “Rekod perjalanan” semasa mengambil."
                 )
-              : t("No trips for this date.", "Tiada perjalanan pada tarikh ini.")}
+              : t(
+                  "No trips for this date.",
+                  "Tiada perjalanan pada tarikh ini."
+                )}
           </Empty>
         )}
       </Panel>
     </>
   );
-}
+};

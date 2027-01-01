@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
-import { people, tr, type Lang } from "@/lib/draft";
+import { people, tr } from "@/lib/draft";
+import type { Lang } from "@/lib/draft";
 
 const colors = [
   "#4f9ed8",
@@ -12,23 +13,31 @@ const colors = [
   "#d38291",
   "#66aeb9",
 ];
-/** A stable colour per name, so the same teammate keeps the same avatar everywhere. */
+/**
+ * A stable colour per name, so the same teammate keeps the same avatar everywhere.
+ */
 const colorIndex = (name: string) => {
   const sample = people.indexOf(name);
-  if (sample >= 0) return sample;
+  if (sample !== -1) {
+    return sample;
+  }
   let hash = 0;
-  for (const ch of name) hash = (hash * 31 + ch.codePointAt(0)!) % 1000003;
+  for (const ch of name) {
+    hash = (hash * 31 + ch.codePointAt(0)!) % 1_000_003;
+  }
   return hash;
 };
 
-/** Illustrative avatars (initial and colour), never staff photos. */
-export function PersonAvatar({ name }: { name: string }) {
+/**
+ * Illustrative avatars (initial and colour), never staff photos.
+ */
+export const PersonAvatar = ({ name }: { readonly name: string }) => {
   const index = colorIndex(name);
   const color = colors[index % colors.length];
   return (
     <span
       className="pic-avatar"
-      style={{ background: color + "25" }}
+      style={{ background: `${color}25` }}
       aria-hidden="true"
     >
       <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
@@ -62,28 +71,29 @@ export function PersonAvatar({ name }: { name: string }) {
       <span className="pic-avatar-mark">{name.split(" ").at(-1) || "?"}</span>
     </span>
   );
-}
+};
 
-export function PersonBadge({
+export const PersonBadge = ({
   name,
   lang,
   caption,
   compact = false,
 }: {
-  name: string;
-  lang: Lang;
-  caption?: string;
-  compact?: boolean;
-}) {
-  if (!name)
+  readonly name: string;
+  readonly lang: Lang;
+  readonly caption?: string;
+  readonly compact?: boolean;
+}) => {
+  if (!name) {
     return (
       <span className="text-muted-foreground">
         {tr(lang, "Not assigned", "Belum ditugaskan")}
       </span>
     );
+  }
   const sample = people.includes(name);
   return (
-    <span className={"pic-profile" + (compact ? " pic-profile-compact" : "")}>
+    <span className={`pic-profile${compact ? "pic-profile-compact" : ""}`}>
       <PersonAvatar name={name} />
       <span className="pic-identity">
         <strong>{name}</strong>
@@ -94,7 +104,7 @@ export function PersonBadge({
       </span>
     </span>
   );
-}
+};
 
 /**
  * The person field's value when the supervisor types a name that is not a preset yet. The
@@ -102,42 +112,40 @@ export function PersonBadge({
  * profile before saving the record, so it is a preset from then on.
  */
 export const NEW_PERSON = "__new__";
-export const newPersonField = (name: string) => name + "_new";
+export const newPersonField = (name: string) => `${name}_new`;
 
-function NewPersonInput({
+const NewPersonInput = ({
   name,
   lang,
   autoFocus,
 }: {
-  name: string;
-  lang: Lang;
-  autoFocus?: boolean;
-}) {
-  return (
-    <Input
-      id={"field-" + newPersonField(name)}
-      name={newPersonField(name)}
-      className="mt-2"
-      aria-label={tr(lang, "Name of the person", "Nama orang itu")}
-      placeholder={tr(
-        lang,
-        "Full name or name and initial",
-        "Nama penuh atau nama dan inisial",
-      )}
-      maxLength={60}
-      required
-      autoFocus={autoFocus}
-      autoComplete="off"
-    />
-  );
-}
+  readonly name: string;
+  readonly lang: Lang;
+  readonly autoFocus?: boolean;
+}) => (
+  <Input
+    id={`field-${newPersonField(name)}`}
+    name={newPersonField(name)}
+    className="mt-2"
+    aria-label={tr(lang, "Name of the person", "Nama orang itu")}
+    placeholder={tr(
+      lang,
+      "Full name or name and initial",
+      "Nama penuh atau nama dan inisial"
+    )}
+    maxLength={60}
+    required
+    autoFocus={autoFocus}
+    autoComplete="off"
+  />
+);
 
 /**
  * Tap-to-select cards for the person responsible. With `newOption`, a last card lets the
  * supervisor type someone who is not in the list yet; it is selected by default when the
  * list is empty, so a new site can record its first entry straight away.
  */
-export function PersonPicker({
+export const PersonPicker = ({
   name,
   label,
   options,
@@ -146,14 +154,14 @@ export function PersonPicker({
   lang,
   newOption,
 }: {
-  name: string;
-  label: string;
-  options: { value: string; label: string }[];
-  value?: string | number;
-  required?: boolean;
-  lang: Lang;
-  newOption?: string;
-}) {
+  readonly name: string;
+  readonly label: string;
+  readonly options: { value: string; label: string }[];
+  readonly value?: string | number;
+  readonly required?: boolean;
+  readonly lang: Lang;
+  readonly newOption?: string;
+}) => {
   const initial =
     value !== undefined && options.some((o) => o.value === value)
       ? String(value)
@@ -167,7 +175,7 @@ export function PersonPicker({
         <label className="pic-option" key={person.value}>
           <input
             type="radio"
-            id={index === 0 ? "field-" + name : undefined}
+            id={index === 0 ? `field-${name}` : undefined}
             name={name}
             value={person.value}
             checked={chosen === person.value}
@@ -181,11 +189,11 @@ export function PersonPicker({
           />
         </label>
       ))}
-      {newOption && (
+      {!!newOption && (
         <label className="pic-option pic-option-new">
           <input
             type="radio"
-            id={options.length ? undefined : "field-" + name}
+            id={options.length ? undefined : `field-${name}`}
             name={name}
             value={NEW_PERSON}
             checked={chosen === NEW_PERSON}
@@ -198,7 +206,7 @@ export function PersonPicker({
               {tr(
                 lang,
                 "Added to this list for everyone at the site",
-                "Ditambah ke senarai ini untuk semua di tapak",
+                "Ditambah ke senarai ini untuk semua di tapak"
               )}
             </small>
           </span>
@@ -215,10 +223,12 @@ export function PersonPicker({
       )}
     </div>
   );
-}
+};
 
-/** Compact person field for dense forms: a select, plus a name input when "someone else" is chosen. */
-export function PersonSelect({
+/**
+ * Compact person field for dense forms: a select, plus a name input when "someone else" is chosen.
+ */
+export const PersonSelect = ({
   name,
   options,
   value,
@@ -228,16 +238,18 @@ export function PersonSelect({
   invalid,
   placeholder,
 }: {
-  name: string;
-  options: { value: string; label: string }[];
-  value?: string | number;
-  required?: boolean;
-  lang: Lang;
-  newOption?: string;
-  invalid?: boolean;
-  /** Text of the empty choice; optional fields keep it selectable. */
-  placeholder?: string;
-}) {
+  readonly name: string;
+  readonly options: { value: string; label: string }[];
+  readonly value?: string | number;
+  readonly required?: boolean;
+  readonly lang: Lang;
+  readonly newOption?: string;
+  readonly invalid?: boolean;
+  /**
+   * Text of the empty choice; optional fields keep it selectable.
+   */
+  readonly placeholder?: string;
+}) => {
   // An empty required list opens on "someone else"; an optional field stays unassigned.
   const initial =
     value !== undefined && options.some((o) => o.value === value)
@@ -249,7 +261,7 @@ export function PersonSelect({
   return (
     <>
       <select
-        id={"field-" + name}
+        id={`field-${name}`}
         aria-invalid={invalid}
         name={name}
         className="form-select"
@@ -268,11 +280,11 @@ export function PersonSelect({
             {o.label}
           </option>
         ))}
-        {newOption && <option value={NEW_PERSON}>{newOption}</option>}
+        {!!newOption && <option value={NEW_PERSON}>{newOption}</option>}
       </select>
       {chosen === NEW_PERSON && (
         <NewPersonInput name={name} lang={lang} autoFocus />
       )}
     </>
   );
-}
+};

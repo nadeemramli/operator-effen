@@ -22,8 +22,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { PersonBadge } from "./person-profile";
-import { Empty, Panel, ProductName, type Field, type FormSpec } from "./draft-primitives";
 import {
   adypocideReceipts,
   batchBoxHistory,
@@ -50,31 +48,40 @@ import {
   tr,
   warehouseStages,
   warehouseStagesDone,
-  type Batch,
-  type Draft,
-  type Lang,
-  type Machine,
-  type Role,
-  type SachetStage,
-  type Step,
+} from "@/lib/draft";
+import { PersonBadge } from "./person-profile";
+import { Empty, Panel, ProductName } from "./draft-primitives";
+import type { Field, FormSpec } from "./draft-primitives";
+import type {
+  Batch,
+  Draft,
+  Lang,
+  Machine,
+  Role,
+  SachetStage,
+  Step,
 } from "@/lib/draft";
 
 type Show = (spec: FormSpec) => void;
 type Pic = (name?: string, label?: string) => Field;
 export const when = (iso: string | undefined, lang: Lang) =>
   iso
-    ? new Date(iso).toLocaleString(lang === "ms" ? "ms-MY" : "en-MY", {
+    ? `${new Date(iso).toLocaleString(lang === "ms" ? "ms-MY" : "en-MY", {
         timeZone: "Asia/Kuala_Lumpur",
         dateStyle: "medium",
         timeStyle: "short",
-      }) + " MYT"
+      })} MYT`
     : "—";
-const occurredField = (lang: Lang, required = false, value?: string): Field => ({
+const occurredField = (
+  lang: Lang,
+  required = false,
+  value?: string
+): Field => ({
   name: "occurredAt",
   label: tr(
     lang,
     "When the work actually happened (Malaysia time)",
-    "Masa kerja sebenar dilakukan (waktu Malaysia)",
+    "Masa kerja sebenar dilakukan (waktu Malaysia)"
   ),
   type: "datetime-local",
   required,
@@ -84,7 +91,7 @@ const occurredField = (lang: Lang, required = false, value?: string): Field => (
     : tr(
         lang,
         "Leave blank if the work just finished. For late entry, enter the actual time; screen order does not matter.",
-        "Biarkan kosong jika kerja baru selesai. Untuk rekod lewat, masukkan masa sebenar; susunan skrin tidak penting.",
+        "Biarkan kosong jika kerja baru selesai. Untuk rekod lewat, masukkan masa sebenar; susunan skrin tidak penting."
       ),
 });
 const reasonField = (lang: Lang, label?: string, required = true): Field => ({
@@ -97,7 +104,7 @@ export const machineOptions = (
   state: Draft,
   stage: string,
   lang: Lang,
-  includeInactive = false,
+  includeInactive = false
 ) =>
   (state.machines ?? [])
     .filter((m) => m.stage === stage && (m.active || includeInactive))
@@ -106,38 +113,44 @@ export const machineOptions = (
       label:
         m.name +
         (m.code ? ` (${m.code})` : "") +
-        (m.active ? "" : " · " + tr(lang, "inactive", "tidak aktif")),
+        (m.active ? "" : ` · ${tr(lang, "inactive", "tidak aktif")}`),
     }));
 
-function PanelSearch({
+const PanelSearch = ({
   value,
   onChange,
   placeholder,
   label,
 }: {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-  label: string;
-}) {
-  return (
-    <div className="panel-search">
-      <Search size={14} aria-hidden />
-      <Input
-        type="search"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        aria-label={label}
-      />
-    </div>
-  );
-}
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly placeholder: string;
+  readonly label: string;
+}) => (
+  <div className="panel-search">
+    <Search size={14} aria-hidden />
+    <Input
+      type="search"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      aria-label={label}
+    />
+  </div>
+);
 
-export function ProcessPicHistory({ step, lang }: { step: Step; lang: Lang }) {
-  const changes = step.picHistory ?? [],
-    corrections = step.corrections ?? [];
-  if (!changes.length && !corrections.length && !step.recordedBy) return null;
+export const ProcessPicHistory = ({
+  step,
+  lang,
+}: {
+  readonly step: Step;
+  readonly lang: Lang;
+}) => {
+  const changes = step.picHistory ?? [];
+  const corrections = step.corrections ?? [];
+  if (!changes.length && !corrections.length && !step.recordedBy) {
+    return null;
+  }
   const kindLabel = (kind: string) =>
     kind === "handover"
       ? tr(lang, "Shift handover", "Serahan syif")
@@ -153,7 +166,7 @@ export function ProcessPicHistory({ step, lang }: { step: Step; lang: Lang }) {
         {changes.length + corrections.length + (step.recordedBy ? 1 : 0)})
       </summary>
       {changes.map((change, index) => (
-        <p key={"p" + index}>
+        <p key={`p${index}`}>
           <strong>{kindLabel(change.kind)}</strong>
           <br />
           {change.from || "—"} → {change.to}
@@ -161,7 +174,7 @@ export function ProcessPicHistory({ step, lang }: { step: Step; lang: Lang }) {
           {when(change.effectiveAt ?? change.at, lang)}
           <br />
           {change.reason}
-          {change.recordedBy && (
+          {!!change.recordedBy && (
             <>
               <br />
               <small>
@@ -172,9 +185,11 @@ export function ProcessPicHistory({ step, lang }: { step: Step; lang: Lang }) {
           )}
         </p>
       ))}
-      {step.recordedBy && (
+      {!!step.recordedBy && (
         <p>
-          <strong>{tr(lang, "Completion recorded", "Penyiapan direkodkan")}</strong>
+          <strong>
+            {tr(lang, "Completion recorded", "Penyiapan direkodkan")}
+          </strong>
           <br />
           {tr(lang, "Performed by", "Dilakukan oleh")} {step.pic} ·{" "}
           {when(step.occurredAt, lang)}
@@ -200,31 +215,33 @@ export function ProcessPicHistory({ step, lang }: { step: Step; lang: Lang }) {
           {c.reason}
           <br />
           <small>
-            {tr(lang, "Entered by", "Direkod oleh")} {recorderLabel(c.recordedBy)}{" "}
-            · {when(c.at, lang)}
+            {tr(lang, "Entered by", "Direkod oleh")}{" "}
+            {recorderLabel(c.recordedBy)} · {when(c.at, lang)}
           </small>
         </p>
       ))}
     </details>
   );
-}
+};
 
-/** PIC change tools shared by bottle steps and sachet stages. */
-export function ProcessPicTools({
+/**
+ * PIC change tools shared by bottle steps and sachet stages.
+ */
+export const ProcessPicTools = ({
   batch: b,
   index,
   lang,
   show,
   pic,
 }: {
-  batch: Batch;
-  index: number;
-  lang: Lang;
-  show: Show;
-  pic: Pic;
-}) {
-  const t = (en: string, ms: string) => tr(lang, en, ms),
-    step = b.steps[index];
+  readonly batch: Batch;
+  readonly index: number;
+  readonly lang: Lang;
+  readonly show: Show;
+  readonly pic: Pic;
+}) => {
+  const t = (en: string, ms: string) => tr(lang, en, ms);
+  const step = b.steps[index];
   function change(kind: "correction" | "handover" | "reassignment") {
     show({
       type: "change-step-pic",
@@ -249,7 +266,7 @@ export function ProcessPicTools({
                 name: "effectiveAt",
                 label: t(
                   "Takeover date and time (Malaysia)",
-                  "Tarikh dan masa pengambilalihan (Malaysia)",
+                  "Tarikh dan masa pengambilalihan (Malaysia)"
                 ),
                 type: "datetime-local" as const,
               },
@@ -261,7 +278,7 @@ export function ProcessPicTools({
             ? t("Handover reason", "Sebab serahan")
             : kind === "reassignment"
               ? t("Reassignment reason", "Sebab tugasan semula")
-              : t("Correction reason", "Sebab pembetulan"),
+              : t("Correction reason", "Sebab pembetulan")
         ),
       ],
     });
@@ -269,7 +286,11 @@ export function ProcessPicTools({
   return (
     <div className="process-pic-tools">
       {step.pic && !step.done ? (
-        <Button size="sm" variant="ghost" onClick={() => change("reassignment")}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => change("reassignment")}
+        >
           {t("Reassign", "Tugaskan semula")}
         </Button>
       ) : null}
@@ -278,7 +299,7 @@ export function ProcessPicTools({
           ? t("Correct PIC", "Betulkan PIC")
           : t("Assign PIC", "Tetapkan PIC")}
       </Button>
-      {step.pic && !batchTransferred(b) && (
+      {!!step.pic && !batchTransferred(b) && (
         <details className="pic-more">
           <summary>{t("More", "Lagi")}</summary>
           <Button
@@ -293,19 +314,19 @@ export function ProcessPicTools({
       <ProcessPicHistory step={step} lang={lang} />
     </div>
   );
-}
+};
 
-export function RouteReview({
+export const RouteReview = ({
   batch: b,
   lang,
   show,
   role,
 }: {
-  batch: Batch;
-  lang: Lang;
-  show?: Show;
-  role?: Role;
-}) {
+  readonly batch: Batch;
+  readonly lang: Lang;
+  readonly show?: Show;
+  readonly role?: Role;
+}) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
   const route = batchRoute(b);
   const definition = sachetRoutes[route.id];
@@ -318,9 +339,9 @@ export function RouteReview({
           ? t(definition.en, definition.ms)
           : t(
               "Historical free-form machine records",
-              "Rekod mesin bebas terdahulu",
+              "Rekod mesin bebas terdahulu"
             )}
-        {b.route?.review &&
+        {!!b.route?.review &&
           ` · ${t("reviewed", "disemak")}: ${b.route.review.reason}`}
       </p>
       {route.status === "needs-review" && (
@@ -329,10 +350,10 @@ export function RouteReview({
           <span>
             {t(
               "Started before the Hologram stage was added. Choose the route this batch actually follows before sending it to the warehouse. No Hologram record is created automatically.",
-              "Dimulakan sebelum peringkat Hologram ditambah. Pilih laluan sebenar kelompok ini sebelum dihantar ke gudang. Tiada rekod Hologram dicipta secara automatik.",
+              "Dimulakan sebelum peringkat Hologram ditambah. Pilih laluan sebenar kelompok ini sebelum dihantar ke gudang. Tiada rekod Hologram dicipta secara automatik."
             )}
           </span>
-          {show && role === "production" && (
+          {!!show && role === "production" && (
             <span className="flex flex-wrap gap-2">
               {(["upgrade", "keep-legacy"] as const).map((decision) => (
                 <Button
@@ -344,27 +365,41 @@ export function RouteReview({
                       type: "route-review",
                       title:
                         decision === "upgrade"
-                          ? t("Upgrade to five stages", "Naik taraf ke lima peringkat")
-                          : t("Keep four-stage route", "Kekalkan laluan empat peringkat"),
-                      description:
-                        b.code +
-                        " · " +
-                        (decision === "upgrade"
+                          ? t(
+                              "Upgrade to five stages",
+                              "Naik taraf ke lima peringkat"
+                            )
+                          : t(
+                              "Keep four-stage route",
+                              "Kekalkan laluan empat peringkat"
+                            ),
+                      description: `${b.code} · ${
+                        decision === "upgrade"
                           ? t(
                               "Adds an open Hologram stage. Record it when the work is actually done.",
-                              "Menambah peringkat Hologram terbuka. Rekod apabila kerja sebenar dilakukan.",
+                              "Menambah peringkat Hologram terbuka. Rekod apabila kerja sebenar dilakukan."
                             )
                           : t(
                               "Confirms this batch did not go through the Hologram machine.",
-                              "Mengesahkan kelompok ini tidak melalui mesin Hologram.",
-                            )),
-                      hidden: { id: b.id, decision, expectedVersion: b.version ?? 0 },
-                      fields: [reasonField(lang, t("Review note", "Catatan semakan"))],
+                              "Mengesahkan kelompok ini tidak melalui mesin Hologram."
+                            )
+                      }`,
+                      hidden: {
+                        id: b.id,
+                        decision,
+                        expectedVersion: b.version ?? 0,
+                      },
+                      fields: [
+                        reasonField(lang, t("Review note", "Catatan semakan")),
+                      ],
                     })
                   }
                 >
                   {decision === "upgrade"
-                    ? t("Upgrade to five stages", "Naik taraf ke lima peringkat")
+                    ? t(
+                        "Upgrade to five stages",
+                        "Naik taraf ke lima peringkat"
+                      )
                     : t("Keep four stages", "Kekalkan empat peringkat")}
                 </Button>
               ))}
@@ -381,8 +416,8 @@ export function RouteReview({
           {revisions.map((r) => (
             <p key={r.id}>
               <strong>
-                {sachetStage(r.stage)?.[lang === "ms" ? "ms" : "en"] ?? r.stage} ·{" "}
-                {r.field}
+                {sachetStage(r.stage)?.[lang === "ms" ? "ms" : "en"] ?? r.stage}{" "}
+                · {r.field}
               </strong>
               <br />
               {r.field === "occurredAt"
@@ -395,17 +430,19 @@ export function RouteReview({
           <p>
             {t(
               "Transfer, receipts and stock are unchanged. Reports for this batch show it as revised.",
-              "Pemindahan, penerimaan dan stok tidak berubah. Laporan kelompok ini menunjukkan ia telah disemak.",
+              "Pemindahan, penerimaan dan stok tidak berubah. Laporan kelompok ini menunjukkan ia telah disemak."
             )}
           </p>
         </details>
       )}
     </>
   );
-}
+};
 
-/** One source of truth for sachet stage records, opened from Production or Stock-in. */
-export function StageRecords({
+/**
+ * One source of truth for sachet stage records, opened from Production or Stock-in.
+ */
+export const StageRecords = ({
   batch: b,
   state,
   lang,
@@ -417,33 +454,39 @@ export function StageRecords({
   canCountBoxes,
   canRecount,
 }: {
-  batch: Batch;
-  state: Draft;
-  lang: Lang;
-  show?: Show;
-  pic?: Pic;
-  role?: Role;
-  /** Show only the factory stages (production) or only the warehouse stages (stock-in). */
-  stageFilter?: "factory" | "warehouse";
-  /** Present when the viewer may enter the batch's finished box count (stock.receive). */
-  onBoxCount?: (batch: Batch) => void;
-  /** The viewer may recount the batch's total (stock.adjust). */
-  canRecount?: boolean;
+  readonly batch: Batch;
+  readonly state: Draft;
+  readonly lang: Lang;
+  readonly show?: Show;
+  readonly pic?: Pic;
+  readonly role?: Role;
+  /**
+   * Show only the factory stages (production) or only the warehouse stages (stock-in).
+   */
+  readonly stageFilter?: "factory" | "warehouse";
+  /**
+   * Present when the viewer may enter the batch's finished box count (stock.receive).
+   */
+  readonly onBoxCount?: (batch: Batch) => void;
+  /**
+   * The viewer may recount the batch's total (stock.adjust).
+   */
+  readonly canRecount?: boolean;
   /**
    * The viewer may enter the box count (stock.receive): the Shrink machine completion then
    * takes the finished box count in the same entry. Defaults to the presence of onBoxCount.
    */
-  canCountBoxes?: boolean;
-}) {
+  readonly canCountBoxes?: boolean;
+}) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
-  const editable = !!show && !!pic;
+  const isEditable = !!show && !!pic;
   const counts = canCountBoxes ?? !!onBoxCount;
   const sent = batchTransferred(b);
   // The box count needs the warehouse stages only; production's factory stages and its
   // "Send to warehouse" press are not a condition. A legacy route still needs its review.
-  const countable = batchRoute(b).status !== "needs-review";
+  const isCountable = batchRoute(b).status !== "needs-review";
   const boxed = adypocideReceipts(state).some(
-    (r) => r.batchId === b.id && !!r.stockedAt,
+    (r) => r.batchId === b.id && !!r.stockedAt
   );
   // Factory stages close at transfer; warehouse stages stay open until the box count.
   const closed = (key: string) => sent && (isFactoryStage(key) || boxed);
@@ -452,8 +495,7 @@ export function StageRecords({
   const route = routeStages(b);
   const stages = route.filter(
     (stage) =>
-      !stageFilter ||
-      (stageFilter === "factory") === isFactoryStage(stage.id),
+      !stageFilter || (stageFilter === "factory") === isFactoryStage(stage.id)
   );
   const legacy = b.steps
     .map((step, index) => ({ step, index }))
@@ -470,13 +512,10 @@ export function StageRecords({
     show!({
       type: "recount-ady",
       title: t("Recount total boxes", "Kira semula jumlah kotak"),
-      description:
-        b.code +
-        " · " +
-        t(
-          `${total} boxes recorded so far. Enter the recounted total for the whole batch; the difference is recorded as a recount and the earlier total stays in the history.`,
-          `${total} kotak direkod setakat ini. Masukkan jumlah kiraan semula bagi seluruh kelompok; perbezaannya direkod sebagai kiraan semula dan jumlah terdahulu kekal dalam sejarah.`,
-        ),
+      description: `${b.code} · ${t(
+        `${total} boxes recorded so far. Enter the recounted total for the whole batch; the difference is recorded as a recount and the earlier total stays in the history.`,
+        `${total} kotak direkod setakat ini. Masukkan jumlah kiraan semula bagi seluruh kelompok; perbezaannya direkod sebagai kiraan semula dan jumlah terdahulu kekal dalam sejarah.`
+      )}`,
       hidden: { batchId: b.id },
       fields: [
         {
@@ -485,7 +524,10 @@ export function StageRecords({
           type: "number",
           min: 0,
         },
-        reasonField(lang, t("Why was the batch recounted?", "Mengapa kelompok dikira semula?")),
+        reasonField(
+          lang,
+          t("Why was the batch recounted?", "Mengapa kelompok dikira semula?")
+        ),
         pic!("pic", t("Counted by (PIC)", "Dikira oleh (PIC)")),
       ],
       submit: t("Save recounted total", "Simpan jumlah kiraan semula"),
@@ -494,7 +536,7 @@ export function StageRecords({
   const boxReady = !b.route || warehouseStagesDone(b);
   // The first stage still open, in route order: the one to do next.
   const nextStage = route.find(
-    (stage) => !stageSatisfied(b, stage.id) && !closed(stage.id),
+    (stage) => !stageSatisfied(b, stage.id) && !closed(stage.id)
   )?.id;
   const stageName = (stage: SachetStage) => t(stage.en, stage.ms);
   const stageFields = (stage: SachetStage, step?: Step): Field[] => [
@@ -517,9 +559,13 @@ export function StageRecords({
       title: t("Record stage completion", "Rekod penyiapan peringkat"),
       description: `${b.code} · ${stageName(stage)} · ${t(
         "Enter the person who actually did the work.",
-        "Masukkan orang yang sebenarnya melakukan kerja.",
+        "Masukkan orang yang sebenarnya melakukan kerja."
       )}`,
-      hidden: { id: b.id, stage: stage.id, expectedVersion: step?.version ?? 0 },
+      hidden: {
+        id: b.id,
+        stage: stage.id,
+        expectedVersion: step?.version ?? 0,
+      },
       fields: stageFields(stage, step),
       submit: t("Save completion", "Simpan penyiapan"),
     });
@@ -529,13 +575,17 @@ export function StageRecords({
       type: "wrapping-count",
       title: t(
         "Record Shrink machine and box count",
-        "Rekod mesin shrink dan kiraan kotak",
+        "Rekod mesin shrink dan kiraan kotak"
       ),
       description: `${b.code} · ${stageName(stage)} · ${t(
         "Enter who ran the machine, then the finished boxes counted after wrapping. One box is one stock unit.",
-        "Masukkan siapa yang mengendalikan mesin, kemudian kotak siap yang dikira selepas balutan. Satu kotak ialah satu unit stok.",
+        "Masukkan siapa yang mengendalikan mesin, kemudian kotak siap yang dikira selepas balutan. Satu kotak ialah satu unit stok."
       )}`,
-      hidden: { id: b.id, stage: stage.id, expectedVersion: step?.version ?? 0 },
+      hidden: {
+        id: b.id,
+        stage: stage.id,
+        expectedVersion: step?.version ?? 0,
+      },
       fields: [
         ...stageFields(stage, step),
         {
@@ -546,7 +596,10 @@ export function StageRecords({
         },
         { name: "rack", label: t("Rack / location", "Rak / lokasi") },
       ],
-      submit: t("Save stage and box count", "Simpan peringkat dan kiraan kotak"),
+      submit: t(
+        "Save stage and box count",
+        "Simpan peringkat dan kiraan kotak"
+      ),
     });
   const skip = (stage: SachetStage, step?: Step) =>
     show!({
@@ -554,13 +607,20 @@ export function StageRecords({
       title: t("Skip this stage", "Langkau peringkat ini"),
       description: `${b.code} · ${stageName(stage)} · ${t(
         "Only for a batch that does not need this stage. No PIC is recorded; the batch can still be boxed and counted. If the work is done after all, record it later.",
-        "Hanya untuk kelompok yang tidak memerlukan peringkat ini. Tiada PIC direkodkan; kelompok masih boleh dikotakkan dan dikira. Jika kerja dilakukan juga, rekodkan kemudian.",
+        "Hanya untuk kelompok yang tidak memerlukan peringkat ini. Tiada PIC direkodkan; kelompok masih boleh dikotakkan dan dikira. Jika kerja dilakukan juga, rekodkan kemudian."
       )}`,
-      hidden: { id: b.id, stage: stage.id, expectedVersion: step?.version ?? 0 },
+      hidden: {
+        id: b.id,
+        stage: stage.id,
+        expectedVersion: step?.version ?? 0,
+      },
       fields: [
         reasonField(
           lang,
-          t("Why is this stage not needed?", "Mengapa peringkat ini tidak diperlukan?"),
+          t(
+            "Why is this stage not needed?",
+            "Mengapa peringkat ini tidak diperlukan?"
+          )
         ),
       ],
       submit: t("Skip stage", "Langkau peringkat"),
@@ -581,13 +641,16 @@ export function StageRecords({
           options: machineOptions(state, stage.id, lang),
         },
         occurredField(lang),
-        reasonField(lang, t("Why was this stage repeated?", "Mengapa peringkat ini diulang?")),
+        reasonField(
+          lang,
+          t("Why was this stage repeated?", "Mengapa peringkat ini diulang?")
+        ),
       ],
     });
   const correct = (
     stage: SachetStage,
     step: Step,
-    field: "machine" | "occurredAt",
+    field: "machine" | "occurredAt"
   ) =>
     show!({
       type: "stage-correct",
@@ -595,16 +658,20 @@ export function StageRecords({
         field === "machine"
           ? t("Correct machine used", "Betulkan mesin digunakan")
           : t("Correct completion time", "Betulkan masa siap"),
-      description:
-        `${b.code} · ${stageName(stage)}` +
-        (revised(stage.id)
-          ? " · " +
-            t(
+      description: `${b.code} · ${stageName(stage)}${
+        revised(stage.id)
+          ? ` · ${t(
               "This batch is already transferred. The correction is flagged as a revision; stock and transfer records are not changed.",
-              "Kelompok ini sudah dipindahkan. Pembetulan ditanda sebagai semakan; rekod stok dan pemindahan tidak berubah.",
-            )
-          : ""),
-      hidden: { id: b.id, stage: stage.id, field, expectedVersion: step.version ?? 0 },
+              "Kelompok ini sudah dipindahkan. Pembetulan ditanda sebagai semakan; rekod stok dan pemindahan tidak berubah."
+            )}`
+          : ""
+      }`,
+      hidden: {
+        id: b.id,
+        stage: stage.id,
+        field,
+        expectedVersion: step.version ?? 0,
+      },
       fields: [
         field === "machine"
           ? {
@@ -614,7 +681,11 @@ export function StageRecords({
               value: step.machineId,
               options: machineOptions(state, stage.id, lang, true),
             }
-          : occurredField(lang, true, step.occurredAt ? toMyt(step.occurredAt) : undefined),
+          : occurredField(
+              lang,
+              true,
+              step.occurredAt ? toMyt(step.occurredAt) : undefined
+            ),
         reasonField(lang, t("Correction reason", "Sebab pembetulan")),
       ],
     });
@@ -626,14 +697,20 @@ export function StageRecords({
     openBefore.length === 0
       ? ""
       : t(
-          `Record ${openBefore.join(" and ")} first` +
-            (openBefore.some((name) => name === stageName(sachetStage("hologram")!))
+          `Record ${openBefore.join(" and ")} first${
+            openBefore.some(
+              (name) => name === stageName(sachetStage("hologram")!)
+            )
               ? " (Hologram can be skipped)."
-              : "."),
-          `Rekod ${openBefore.join(" dan ")} dahulu` +
-            (openBefore.some((name) => name === stageName(sachetStage("hologram")!))
+              : "."
+          }`,
+          `Rekod ${openBefore.join(" dan ")} dahulu${
+            openBefore.some(
+              (name) => name === stageName(sachetStage("hologram")!)
+            )
               ? " (Hologram boleh dilangkau)."
-              : "."),
+              : "."
+          }`
         );
   return (
     <div className="table-scroll my-4">
@@ -648,19 +725,18 @@ export function StageRecords({
           {stages.map((stage) => {
             const step = stageStep(b, stage.id);
             const index = step ? b.steps.indexOf(step) : -1;
-            const canEdit = editable && !readOnly(stage.id);
-            const done = !!step?.done;
+            const canEdit = isEditable && !readOnly(stage.id);
+            const isDone = !!step?.done;
             const skipped = stageSkipped(b, stage.id);
-            const open = !done && !skipped && !closed(stage.id);
-            // The Shrink machine takes the box count with it once every other warehouse
-            // stage is completed or skipped and no boxes are counted yet.
+            const isOpen = !isDone && !skipped && !closed(stage.id);
+            // The Shrink machine takes the box count with it once every other warehouse stage is completed or skipped and no boxes are counted yet.
             const withCount =
               stage.id === totalStage &&
               counts &&
-              countable &&
+              isCountable &&
               total === null &&
               openBefore.length === 0;
-            const [tone, label] = done
+            const [tone, label] = isDone
               ? ["tone-success", t("Completed", "Selesai")]
               : skipped
                 ? ["tone-info", t("Skipped", "Dilangkau")]
@@ -670,20 +746,23 @@ export function StageRecords({
                     ? ["tone-warning", t("Next", "Seterusnya")]
                     : ["tone-muted", t("Open", "Belum")];
             return (
-              <tr key={stage.id} className={stage.id === nextStage ? "stage-next" : undefined}>
+              <tr
+                key={stage.id}
+                className={stage.id === nextStage ? "stage-next" : undefined}
+              >
                 <td data-label={t("Stage / machine", "Peringkat / mesin")}>
                   <span className="stage-name">
                     {route.indexOf(stage) + 1}. {stageName(stage)}
                   </span>
-                  {done && (
+                  {isDone ? (
                     <small>
                       {step!.machineName ??
                         t("Machine not specified", "Mesin tidak dinyatakan")}
                       {" · "}
                       {when(step!.occurredAt, lang)}
                     </small>
-                  )}
-                  {skipped && (
+                  ) : null}
+                  {!!skipped && (
                     <small className="stage-skip-note">
                       {t("Skipped", "Dilangkau")}: {step!.skipped!.reason} ·{" "}
                       {when(step!.skipped!.at, lang)} ·{" "}
@@ -692,14 +771,17 @@ export function StageRecords({
                     </small>
                   )}
                   {readOnly(stage.id) && (
-                    <small>{t("Recorded by production", "Direkod oleh pengeluaran")}</small>
+                    <small>
+                      {t("Recorded by production", "Direkod oleh pengeluaran")}
+                    </small>
                   )}
                   {stage.id === totalStage && (
                     <span className="stage-box-total">
                       {t("Total boxes", "Jumlah kotak")}:{" "}
                       {total === null ? (
                         <>
-                          — <small>{t("not yet counted", "belum dikira")}</small>
+                          —{" "}
+                          <small>{t("not yet counted", "belum dikira")}</small>
                         </>
                       ) : (
                         <strong>{total}</strong>
@@ -712,14 +794,19 @@ export function StageRecords({
                               {v.kind === "count"
                                 ? t("first count", "kiraan pertama")
                                 : v.kind === "add"
-                                  ? t(`+${v.change} added`, `+${v.change} ditambah`)
+                                  ? t(
+                                      `+${v.change} added`,
+                                      `+${v.change} ditambah`
+                                    )
                                   : t(
                                       `recount (${v.change > 0 ? "+" : ""}${v.change})`,
-                                      `kiraan semula (${v.change > 0 ? "+" : ""}${v.change})`,
+                                      `kiraan semula (${v.change > 0 ? "+" : ""}${v.change})`
                                     )}
                               {" · "}
                               {when(v.at, lang)} · {v.pic}
-                              {v.reason ? " · " + v.reason.replace(/^Recount: /, "") : ""}
+                              {v.reason
+                                ? ` · ${v.reason.replace(/^Recount: /u, "")}`
+                                : ""}
                             </li>
                           ))}
                         </ul>
@@ -729,50 +816,57 @@ export function StageRecords({
                 </td>
                 <td data-label={t("Status / PIC", "Status / PIC")}>
                   <div className="stage-status">
-                    <span className={"status-pill " + tone}>
-                      {done && <Check size={12} />}
-                      {skipped && <CircleSlash size={12} />}
+                    <span className={`status-pill ${tone}`}>
+                      {isDone ? <Check size={12} /> : null}
+                      {!!skipped && <CircleSlash size={12} />}
                       {label}
                     </span>
-                    {step?.pic && (
+                    {!!step?.pic && (
                       <PersonBadge
                         name={step.pic}
                         lang={lang}
                         caption={
-                          done
+                          isDone
                             ? t("Performed the work", "Melakukan kerja")
-                            : t("Planned PIC (not done)", "PIC dirancang (belum selesai)")
+                            : t(
+                                "Planned PIC (not done)",
+                                "PIC dirancang (belum selesai)"
+                              )
                         }
                       />
                     )}
                   </div>
-                  {done && step?.recordedBy && (
-                    <small className="block text-muted-foreground">
+                  {isDone && !!step?.recordedBy ? (
+                    <small className="text-muted-foreground block">
                       {t("Entered by", "Direkod oleh")}{" "}
                       {recorderLabel(step.recordedBy)}
                     </small>
-                  )}
+                  ) : null}
                   {step?.occurrences?.map((o) => (
                     <small key={o.id} className="block">
                       <Wrench size={11} className="inline" />{" "}
                       {t("Rework", "Kerja semula")}: {o.pic} ·{" "}
-                      {o.machineName ? o.machineName + " · " : ""}
+                      {o.machineName ? `${o.machineName} · ` : ""}
                       {when(o.occurredAt, lang)} · {o.reason} ·{" "}
-                      {t("entered by", "direkod oleh")} {recorderLabel(o.recordedBy)}
+                      {t("entered by", "direkod oleh")}{" "}
+                      {recorderLabel(o.recordedBy)}
                     </small>
                   ))}
                   <div className="stage-actions">
-                    {canEdit && open && (
+                    {canEdit && isOpen ? (
                       <>
                         <Button
                           className="stage-record-button action-primary"
                           onClick={() =>
-                            withCount ? recordWithCount(stage, step) : record(stage, step)
+                            (withCount ? recordWithCount : record)(stage, step)
                           }
                         >
                           <Check size={16} />
                           {withCount
-                            ? t("Record completion + box count", "Rekod penyiapan + kiraan kotak")
+                            ? t(
+                                "Record completion + box count",
+                                "Rekod penyiapan + kiraan kotak"
+                              )
                             : step?.pic
                               ? t("Confirm completion", "Sahkan penyiapan")
                               : t("Record completion", "Rekod penyiapan")}
@@ -788,8 +882,8 @@ export function StageRecords({
                           </Button>
                         )}
                       </>
-                    )}
-                    {canEdit && skipped && !closed(stage.id) && (
+                    ) : null}
+                    {canEdit && !!skipped && !closed(stage.id) ? (
                       <Button
                         size="sm"
                         variant="outline"
@@ -797,8 +891,8 @@ export function StageRecords({
                       >
                         {t("Record it after all", "Rekodkan juga")}
                       </Button>
-                    )}
-                    {!canEdit && !done && !skipped && (
+                    ) : null}
+                    {!canEdit && !isDone && !skipped && (
                       <span className="text-muted-foreground">
                         {t("Not completed", "Belum selesai")}
                       </span>
@@ -807,12 +901,15 @@ export function StageRecords({
                   {step && canEdit ? (
                     <details className="stage-more">
                       <summary>
-                        {done
+                        {isDone
                           ? t("Corrections & history", "Pembetulan & sejarah")
-                          : t("Planned PIC & history", "PIC dirancang & sejarah")}
+                          : t(
+                              "Planned PIC & history",
+                              "PIC dirancang & sejarah"
+                            )}
                       </summary>
                       <div className="stage-more-body">
-                        {done && (
+                        {isDone ? (
                           <span className="flex flex-wrap gap-1">
                             <Button
                               size="sm"
@@ -838,7 +935,7 @@ export function StageRecords({
                               </Button>
                             )}
                           </span>
-                        )}
+                        ) : null}
                         <ProcessPicTools
                           batch={b}
                           index={index}
@@ -851,45 +948,59 @@ export function StageRecords({
                   ) : (
                     step && <ProcessPicHistory step={step} lang={lang} />
                   )}
-                  {stage.id === totalStage && onBoxCount && !b.cancelled && (
+                  {stage.id === totalStage && !!onBoxCount && !b.cancelled && (
                     <div className="stage-box-count">
-                      {!countable ? (
-                        <p className="field-hint">
-                          {t(
-                            "Production must review this batch's route before the box count.",
-                            "Pengeluaran mesti menyemak laluan kelompok ini sebelum kiraan kotak.",
-                          )}
-                        </p>
-                      ) : !done ? (
-                        canEdit && !withCount && openBefore.length > 0 ? (
+                      {isCountable ? (
+                        isDone ? (
+                          boxReady ? (
+                            <>
+                              <Button
+                                size="sm"
+                                variant={total === null ? "default" : "outline"}
+                                className={
+                                  total === null ? "action-primary" : undefined
+                                }
+                                onClick={() => onBoxCount(b)}
+                              >
+                                {total === null
+                                  ? t(
+                                      "Enter total boxes",
+                                      "Masukkan jumlah kotak"
+                                    )
+                                  : t(
+                                      "Add boxes to the total",
+                                      "Tambah kotak pada jumlah"
+                                    )}
+                              </Button>
+                              {total !== null && !!canRecount && isEditable ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={recount}
+                                >
+                                  {t("Recount total", "Kira semula jumlah")}
+                                </Button>
+                              ) : null}
+                            </>
+                          ) : (
+                            <p className="field-hint">{openBeforeHint}</p>
+                          )
+                        ) : canEdit && !withCount && openBefore.length > 0 ? (
                           <p className="field-hint">
                             {openBeforeHint}{" "}
                             {t(
                               "The box count is then entered with this stage.",
-                              "Kiraan kotak kemudian dimasukkan bersama peringkat ini.",
+                              "Kiraan kotak kemudian dimasukkan bersama peringkat ini."
                             )}
                           </p>
                         ) : null
-                      ) : !boxReady ? (
-                        <p className="field-hint">{openBeforeHint}</p>
                       ) : (
-                        <>
-                          <Button
-                            size="sm"
-                            variant={total === null ? "default" : "outline"}
-                            className={total === null ? "action-primary" : undefined}
-                            onClick={() => onBoxCount(b)}
-                          >
-                            {total === null
-                              ? t("Enter total boxes", "Masukkan jumlah kotak")
-                              : t("Add boxes to the total", "Tambah kotak pada jumlah")}
-                          </Button>
-                          {total !== null && canRecount && editable && (
-                            <Button size="sm" variant="outline" onClick={recount}>
-                              {t("Recount total", "Kira semula jumlah")}
-                            </Button>
+                        <p className="field-hint">
+                          {t(
+                            "Production must review this batch's route before the box count.",
+                            "Pengeluaran mesti menyemak laluan kelompok ini sebelum kiraan kotak."
                           )}
-                        </>
+                        </p>
                       )}
                     </div>
                   )}
@@ -897,36 +1008,37 @@ export function StageRecords({
               </tr>
             );
           })}
-          {stageFilter !== "warehouse" && legacy.map(({ step, index }) => (
-            <tr key={`legacy-${index}`}>
-              <td data-label={t("Historical record", "Rekod terdahulu")}>
-                {stepNames(b)[index][lang === "ms" ? 1 : 0]}
-                <small>
-                  {t("Historical machine record", "Rekod mesin terdahulu")}
-                </small>
-              </td>
-              <td data-label="PIC">
-                <PersonBadge
-                  name={step.pic}
-                  lang={lang}
-                  caption={t("Recorded performer", "Pelaksana direkodkan")}
-                />
-                <div className="stage-actions">
-                  {editable ? (
-                    <ProcessPicTools
-                      batch={b}
-                      index={index}
-                      lang={lang}
-                      show={show!}
-                      pic={pic!}
-                    />
-                  ) : (
-                    <ProcessPicHistory step={step} lang={lang} />
-                  )}
-                </div>
-              </td>
-            </tr>
-          ))}
+          {stageFilter !== "warehouse" &&
+            legacy.map(({ step, index }) => (
+              <tr key={`legacy-${index}`}>
+                <td data-label={t("Historical record", "Rekod terdahulu")}>
+                  {stepNames(b)[index][lang === "ms" ? 1 : 0]}
+                  <small>
+                    {t("Historical machine record", "Rekod mesin terdahulu")}
+                  </small>
+                </td>
+                <td data-label="PIC">
+                  <PersonBadge
+                    name={step.pic}
+                    lang={lang}
+                    caption={t("Recorded performer", "Pelaksana direkodkan")}
+                  />
+                  <div className="stage-actions">
+                    {isEditable ? (
+                      <ProcessPicTools
+                        batch={b}
+                        index={index}
+                        lang={lang}
+                        show={show!}
+                        pic={pic!}
+                      />
+                    ) : (
+                      <ProcessPicHistory step={step} lang={lang} />
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
         </tbody>
       </table>
       {stageFilter !== "warehouse" && (
@@ -934,24 +1046,26 @@ export function StageRecords({
       )}
     </div>
   );
-}
+};
 
-export function MachineRegistry({
+export const MachineRegistry = ({
   state,
   lang,
   show,
   embedded = false,
 }: {
-  state: Draft;
-  lang: Lang;
-  show?: Show;
-  /** Render without the panel frame, for the Stock-in settings sheet. */
-  embedded?: boolean;
-}) {
+  readonly state: Draft;
+  readonly lang: Lang;
+  readonly show?: Show;
+  /**
+   * Render without the panel frame, for the Stock-in settings sheet.
+   */
+  readonly embedded?: boolean;
+}) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
   const [query, setQuery] = useState("");
   const machines = (state.machines ?? []).filter((m) =>
-    (m.name + " " + (m.code ?? "")).toLowerCase().includes(query.toLowerCase()),
+    `${m.name} ${m.code ?? ""}`.toLowerCase().includes(query.toLowerCase())
   );
   const stageOptions = sachetProcesses.map((stage) => ({
     value: stage.id,
@@ -963,7 +1077,7 @@ export function MachineRegistry({
       title: t("Edit machine details", "Sunting butiran mesin"),
       description: t(
         "Past stage records keep the machine name they were saved with.",
-        "Rekod peringkat lalu mengekalkan nama mesin semasa disimpan.",
+        "Rekod peringkat lalu mengekalkan nama mesin semasa disimpan."
       ),
       hidden: { id: m.id, expectedVersion: m.version },
       fields: [
@@ -986,7 +1100,7 @@ export function MachineRegistry({
       description: m.active
         ? t(
             "It will no longer be offered for new work. Historical records still show it.",
-            "Ia tidak lagi ditawarkan untuk kerja baharu. Rekod lama masih memaparkannya.",
+            "Ia tidak lagi ditawarkan untuk kerja baharu. Rekod lama masih memaparkannya."
           )
         : m.name,
       hidden: { id: m.id, expectedVersion: m.version },
@@ -1001,7 +1115,7 @@ export function MachineRegistry({
           title: t("Add a machine", "Tambah mesin"),
           description: t(
             "A name is enough. Search the list first to avoid duplicates.",
-            "Nama sudah memadai. Cari senarai dahulu untuk elak pendua.",
+            "Nama sudah memadai. Cari senarai dahulu untuk elak pendua."
           ),
           fields: [
             {
@@ -1052,25 +1166,33 @@ export function MachineRegistry({
                   <tr key={m.id}>
                     <td>
                       {m.name}
-                      {m.code && <small>{m.code}</small>}
+                      {!!m.code && <small>{m.code}</small>}
                     </td>
                     <td>{stage ? t(stage.en, stage.ms) : m.stage}</td>
                     <td>
                       <span
-                        className={
-                          "status-pill " + (m.active ? "tone-success" : "tone-muted")
-                        }
+                        className={`status-pill ${m.active ? "tone-success" : "tone-muted"}`}
                       >
-                        {m.active ? t("Active", "Aktif") : t("Inactive", "Tidak aktif")}
+                        {m.active
+                          ? t("Active", "Aktif")
+                          : t("Inactive", "Tidak aktif")}
                       </span>
                     </td>
                     <td>
-                      {show && (
+                      {!!show && (
                         <span className="flex flex-wrap gap-1">
-                          <Button size="sm" variant="ghost" onClick={() => edit(m)}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => edit(m)}
+                          >
                             {t("Edit", "Sunting")}
                           </Button>
-                          <Button size="sm" variant="ghost" onClick={() => toggle(m)}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => toggle(m)}
+                          >
                             {m.active
                               ? t("Deactivate", "Nyahaktif")
                               : t("Reactivate", "Aktifkan")}
@@ -1088,13 +1210,13 @@ export function MachineRegistry({
         <Empty>
           {t(
             "No machines registered yet. Stage records can be saved without one.",
-            "Belum ada mesin didaftarkan. Rekod peringkat boleh disimpan tanpanya.",
+            "Belum ada mesin didaftarkan. Rekod peringkat boleh disimpan tanpanya."
           )}
         </Empty>
       )}
     </>
   );
-  if (embedded)
+  if (embedded) {
     return (
       <>
         <div className="machine-sheet-toolbar">
@@ -1104,12 +1226,13 @@ export function MachineRegistry({
         {list}
       </>
     );
+  }
   return (
     <Panel
       title={t("Sachet machines", "Mesin sachet")}
       detail={t(
         "Physical machines at this site, by the stage they perform. Production and Stock-in share this list.",
-        "Mesin fizikal di tapak ini, mengikut peringkat. Pengeluaran dan Stok masuk berkongsi senarai ini.",
+        "Mesin fizikal di tapak ini, mengikut peringkat. Pengeluaran dan Stok masuk berkongsi senarai ini."
       )}
       action={add}
     >
@@ -1117,25 +1240,32 @@ export function MachineRegistry({
       {list}
     </Panel>
   );
-}
+};
 
-/** Compact entry point to the shared machine list, for pages where it is secondary. */
-export function MachineSettings({
+/**
+ * Compact entry point to the shared machine list, for pages where it is secondary.
+ */
+export const MachineSettings = ({
   state,
   lang,
   show,
 }: {
-  state: Draft;
-  lang: Lang;
-  show?: Show;
-}) {
+  readonly state: Draft;
+  readonly lang: Lang;
+  readonly show?: Show;
+}) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
   const [open, setOpen] = useState(false);
   const label = t("Sachet machines", "Mesin sachet");
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="outline" size="icon-sm" aria-label={label} title={label}>
+        <Button
+          variant="outline"
+          size="icon-sm"
+          aria-label={label}
+          title={label}
+        >
           <Settings />
         </Button>
       </SheetTrigger>
@@ -1145,7 +1275,7 @@ export function MachineSettings({
           <SheetDescription className="text-xs">
             {t(
               "Physical machines at this site, by the stage they perform. Production and Stock-in share this list.",
-              "Mesin fizikal di tapak ini, mengikut peringkat. Pengeluaran dan Stok masuk berkongsi senarai ini.",
+              "Mesin fizikal di tapak ini, mengikut peringkat. Pengeluaran dan Stok masuk berkongsi senarai ini."
             )}
           </SheetDescription>
         </SheetHeader>
@@ -1155,22 +1285,25 @@ export function MachineSettings({
             state={state}
             lang={lang}
             show={
-              show &&
-              ((spec) => {
-                // The form dialog opens outside this sheet, so close it first.
-                setOpen(false);
-                show(spec);
-              })
+              show
+                ? (spec) => {
+                    // The form dialog opens outside this sheet, so close it first.
+                    setOpen(false);
+                    show(spec);
+                  }
+                : undefined
             }
           />
         </div>
       </SheetContent>
     </Sheet>
   );
-}
+};
 
-/** Stock-in view of the same batch/stage records Production edits. */
-export function SachetProductionRecords({
+/**
+ * Stock-in view of the same batch/stage records Production edits.
+ */
+export const SachetProductionRecords = ({
   state,
   lang,
   show,
@@ -1181,19 +1314,25 @@ export function SachetProductionRecords({
   onBoxCount,
   canRecount,
 }: {
-  state: Draft;
-  lang: Lang;
-  show?: Show;
-  pic?: Pic;
-  role?: Role;
-  onTrace: (id: string) => void;
-  /** Present when the viewer may add or change machines. */
-  machineShow?: Show;
-  /** Present when the viewer may enter a batch's finished box count. */
-  onBoxCount?: (batch: Batch) => void;
-  /** The viewer may recount a batch's total (stock.adjust). */
-  canRecount?: boolean;
-}) {
+  readonly state: Draft;
+  readonly lang: Lang;
+  readonly show?: Show;
+  readonly pic?: Pic;
+  readonly role?: Role;
+  readonly onTrace: (id: string) => void;
+  /**
+   * Present when the viewer may add or change machines.
+   */
+  readonly machineShow?: Show;
+  /**
+   * Present when the viewer may enter a batch's finished box count.
+   */
+  readonly onBoxCount?: (batch: Batch) => void;
+  /**
+   * The viewer may recount a batch's total (stock.adjust).
+   */
+  readonly canRecount?: boolean;
+}) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
   const [query, setQuery] = useState("");
   const batches = state.batches
@@ -1201,16 +1340,16 @@ export function SachetProductionRecords({
       (b) =>
         !b.cancelled &&
         isSachet(b.product) &&
-        (b.code + " " + b.date).toLowerCase().includes(query.toLowerCase()),
+        `${b.code} ${b.date}`.toLowerCase().includes(query.toLowerCase())
     )
-    .sort((a, b) => b.date.localeCompare(a.date))
+    .toSorted((a, b) => b.date.localeCompare(a.date))
     .slice(0, 30);
   return (
     <Panel
       title={t("Sachet production records", "Rekod pengeluaran sachet")}
       detail={t(
         "The same machine and PIC records Production sees. Changes here are saved once, to the shared batch record, and never create stock.",
-        "Rekod mesin dan PIC yang sama seperti Pengeluaran. Perubahan disimpan sekali pada rekod kelompok bersama dan tidak mencipta stok.",
+        "Rekod mesin dan PIC yang sama seperti Pengeluaran. Perubahan disimpan sekali pada rekod kelompok bersama dan tidak mencipta stok."
       )}
       action={<MachineSettings state={state} lang={lang} show={machineShow} />}
     >
@@ -1224,24 +1363,36 @@ export function SachetProductionRecords({
         <div className="sachet-record-list">
           {batches.map((b) => {
             // Stock-in counts the warehouse stages it records; others see the whole route.
-            const warehouseView = role === "intake";
-            const stages = warehouseView
+            const isWarehouseView = role === "intake";
+            const stages = isWarehouseView
               ? warehouseStages(b)
               : routeStages(b).map((stage) => stage.id);
             const done = stages.filter((key) => stageSatisfied(b, key)).length;
             const total = batchBoxTotal(state, b);
-            const [tone, status] = warehouseView
-              ? total !== null
-                ? ["tone-success", t("Boxes counted", "Kotak dikira")]
-                : !b.route || warehouseStagesDone(b)
-                  ? ["tone-info", t("Ready for box count", "Sedia untuk kiraan kotak")]
+            const [tone, status] = isWarehouseView
+              ? total === null
+                ? !b.route || warehouseStagesDone(b)
+                  ? [
+                      "tone-info",
+                      t("Ready for box count", "Sedia untuk kiraan kotak"),
+                    ]
                   : done > 0 || batchTransferred(b)
-                    ? ["tone-warning", t("Warehouse stages open", "Peringkat gudang belum selesai")]
+                    ? [
+                        "tone-warning",
+                        t(
+                          "Warehouse stages open",
+                          "Peringkat gudang belum selesai"
+                        ),
+                      ]
                     : ["tone-muted", t("In production", "Dalam pengeluaran")]
+                : ["tone-success", t("Boxes counted", "Kotak dikira")]
               : batchTransferred(b)
                 ? ["tone-success", t("Sent to warehouse", "Dihantar ke gudang")]
                 : batchComplete(b)
-                  ? ["tone-info", t("All stages recorded", "Semua peringkat direkodkan")]
+                  ? [
+                      "tone-info",
+                      t("All stages recorded", "Semua peringkat direkodkan"),
+                    ]
                   : ["tone-muted", t("In production", "Dalam pengeluaran")];
             return (
               <details key={b.id} className="sachet-record">
@@ -1253,7 +1404,7 @@ export function SachetProductionRecords({
                   </span>
                   <span className="sachet-record-meta">
                     {b.date} · {done}/{stages.length}{" "}
-                    {warehouseView
+                    {isWarehouseView
                       ? t("warehouse stages", "peringkat gudang")
                       : t("stages", "peringkat")}
                     {" · "}
@@ -1270,13 +1421,16 @@ export function SachetProductionRecords({
                         className="status-pill tone-warning"
                         title={t(
                           "Production has not recorded mixing and filling for this batch yet.",
-                          "Pengeluaran belum merekod pengadunan dan pengisian bagi kelompok ini.",
+                          "Pengeluaran belum merekod pengadunan dan pengisian bagi kelompok ini."
                         )}
                       >
-                        {t("Factory stages open", "Peringkat kilang belum direkod")}
+                        {t(
+                          "Factory stages open",
+                          "Peringkat kilang belum direkod"
+                        )}
                       </span>
                     )}
-                    <span className={"status-pill " + tone}>{status}</span>
+                    <span className={`status-pill ${tone}`}>{status}</span>
                   </span>
                 </summary>
                 <div className="sachet-record-body">
@@ -1305,8 +1459,10 @@ export function SachetProductionRecords({
         </div>
       )}
       {!batches.length && (
-        <Empty>{t("No sachet batches match.", "Tiada kelompok sachet sepadan.")}</Empty>
+        <Empty>
+          {t("No sachet batches match.", "Tiada kelompok sachet sepadan.")}
+        </Empty>
       )}
     </Panel>
   );
-}
+};

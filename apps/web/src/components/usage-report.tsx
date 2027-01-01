@@ -1,17 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { roles, tr } from "@/lib/draft";
+import { summarizeUsage, USAGE_PERIODS } from "@/lib/usage";
 import { Empty, fmt, Panel } from "./draft-primitives";
-import { roles, tr, type Lang, type StaffProfile } from "@/lib/draft";
 import type { Capability } from "@/lib/capabilities";
 import type { View } from "@/lib/landing";
-import {
-  summarizeUsage,
-  USAGE_PERIODS,
-  type RoleUsage,
-  type UsagePerson,
-  type UsageRow,
-} from "@/lib/usage";
+import type { RoleUsage, UsagePerson, UsageRow } from "@/lib/usage";
+import type { Lang, StaffProfile } from "@/lib/draft";
 
 const capabilityNames: Record<Capability, [string, string]> = {
   "production.plan": ["Plan and run batches", "Rancang dan jalankan kelompok"],
@@ -22,7 +18,10 @@ const capabilityNames: Record<Capability, [string, string]> = {
   "stock.adjust": ["Adjust and recount stock", "Laras dan kira semula stok"],
   "orders.enter": ["Enter and review orders", "Masukkan dan semak pesanan"],
   "orders.import": ["Upload AWB PDFs and SKUs", "Muat naik PDF AWB dan SKU"],
-  "outbound.fulfil": ["Issue stock, assign and pack", "Keluarkan stok, tugaskan dan bungkus"],
+  "outbound.fulfil": [
+    "Issue stock, assign and pack",
+    "Keluarkan stok, tugaskan dan bungkus",
+  ],
   "outbound.correct": ["Correct packed counts", "Betulkan kiraan bungkusan"],
   "sources.read": ["Open source PDFs", "Buka PDF sumber"],
   "review.comment": ["Request follow-up", "Minta susulan"],
@@ -34,46 +33,61 @@ const capabilityNames: Record<Capability, [string, string]> = {
   "packing.record": ["Record own packing", "Rekod bungkusan sendiri"],
 };
 const tone = (used: number, total: number) =>
-  !total ? "tone-muted" : used === 0 ? "tone-danger" : used < total ? "tone-warning" : "tone-success";
+  total
+    ? used === 0
+      ? "tone-danger"
+      : used < total
+        ? "tone-warning"
+        : "tone-success"
+    : "tone-muted";
 
 /**
  * Reports → Feature usage: per role, the screens and actions the role is meant to use
  * against what was opened and saved in the period. Management and HR only (the server and
  * database refuse everyone else).
  */
-export function UsageReport({
+export const UsageReport = ({
   lang,
   workspaceId,
   staffProfiles,
   viewNames,
 }: {
-  lang: Lang;
-  workspaceId: string;
-  staffProfiles: StaffProfile[];
-  viewNames: Record<View, { en: string; ms: string }>;
-}) {
+  readonly lang: Lang;
+  readonly workspaceId: string;
+  readonly staffProfiles: StaffProfile[];
+  readonly viewNames: Record<View, { en: string; ms: string }>;
+}) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
-  const [days, setDays] = useState<number>(30),
-    [loaded, setLoaded] = useState<{ key: string; rows?: UsageRow[]; error?: string }>();
-  const key = workspaceId + "|" + days;
+  const [days, setDays] = useState<number>(30);
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    rows?: UsageRow[];
+    error?: string;
+  }>();
+  const key = `${workspaceId}|${days}`;
   useEffect(() => {
-    let current = true;
+    let isCurrent = true;
     fetch(
-      "/api/usage?workspace=" + encodeURIComponent(workspaceId) + "&days=" + days,
-      { cache: "no-store" },
+      `/api/usage?workspace=${encodeURIComponent(workspaceId)}&days=${days}`,
+      { cache: "no-store" }
     )
       .then(async (res) => {
         const data = await res.json().catch(() => null);
-        if (!current) return;
+        if (!isCurrent) {
+          return;
+        }
         setLoaded(
           res.ok && Array.isArray(data?.rows)
             ? { key, rows: data.rows }
-            : { key, error: data?.code === "not-set-up" ? "not-set-up" : "failed" },
+            : {
+                key,
+                error: data?.code === "not-set-up" ? "not-set-up" : "failed",
+              }
         );
       })
-      .catch(() => current && setLoaded({ key, error: "failed" }));
+      .catch(() => isCurrent && setLoaded({ key, error: "failed" }));
     return () => {
-      current = false;
+      isCurrent = false;
     };
   }, [workspaceId, days, key]);
   const result = loaded?.key === key ? loaded : undefined;
@@ -93,23 +107,33 @@ export function UsageReport({
       ? (staffProfiles.find((s) => s.id === p.profileId)?.name ??
         t("Removed packer profile", "Profil pembungkus dibuang"))
       : (p.name || t("Former member", "Bekas ahli")) +
-        (shared ? " · " + t("no packer unlocked", "tiada pembungkus dibuka") : "");
+        (shared
+          ? ` · ${t("no packer unlocked", "tiada pembungkus dibuka")}`
+          : "");
   const section = (r: RoleUsage) => {
     const shared = r.people.some((p) => p.profileId);
-    const unusedViews = r.views.filter((v) => !v.uses),
-      unusedCommands = r.capabilities.flatMap((c) => c.commands).filter((c) => !c.uses);
+    const unusedViews = r.views.filter((v) => !v.uses);
+    const unusedCommands = r.capabilities
+      .flatMap((c) => c.commands)
+      .filter((c) => !c.uses);
     return (
       <details key={r.role} className="usage-role">
         <summary>
           <strong>{roleName(r.role)}</strong>
-          <span className={"status-pill " + tone(r.activePeople, r.people.length)}>
-            {r.activePeople}/{r.people.length} {t("people active", "orang aktif")}
+          <span
+            className={`status-pill ${tone(r.activePeople, r.people.length)}`}
+          >
+            {r.activePeople}/{r.people.length}{" "}
+            {t("people active", "orang aktif")}
           </span>
-          <span className={"status-pill " + tone(r.usedViews, r.views.length)}>
+          <span className={`status-pill ${tone(r.usedViews, r.views.length)}`}>
             {r.usedViews}/{r.views.length} {t("screens opened", "skrin dibuka")}
           </span>
-          <span className={"status-pill " + tone(r.usedCommands, r.totalCommands)}>
-            {r.usedCommands}/{r.totalCommands} {t("actions used", "tindakan digunakan")}
+          <span
+            className={`status-pill ${tone(r.usedCommands, r.totalCommands)}`}
+          >
+            {r.usedCommands}/{r.totalCommands}{" "}
+            {t("actions used", "tindakan digunakan")}
           </span>
           {r.failed > 0 && (
             <span className="status-pill tone-info">
@@ -121,7 +145,9 @@ export function UsageReport({
           <p className="usage-gap">
             {t("Not used in this period:", "Tidak digunakan dalam tempoh ini:")}{" "}
             {[
-              ...unusedViews.map((v) => viewNames[v.view][lang === "ms" ? "ms" : "en"]),
+              ...unusedViews.map(
+                (v) => viewNames[v.view][lang === "ms" ? "ms" : "en"]
+              ),
               ...unusedCommands.map((c) => c.command),
             ].join(", ")}
           </p>
@@ -167,7 +193,8 @@ export function UsageReport({
                     <tr key={c.capability} className="usage-group">
                       <td colSpan={5}>
                         {capabilityNames[c.capability][lang === "ms" ? 1 : 0]} ·{" "}
-                        {c.commands.filter((x) => x.uses).length}/{c.commands.length}
+                        {c.commands.filter((x) => x.uses).length}/
+                        {c.commands.length}
                       </td>
                     </tr>,
                     ...c.commands.map((x) => (
@@ -196,7 +223,9 @@ export function UsageReport({
                 <th>{t("Person", "Orang")}</th>
                 <th className="num">{t("Days active", "Hari aktif")}</th>
                 <th className="num">{t("Screens opened", "Skrin dibuka")}</th>
-                <th className="num">{t("Actions saved", "Tindakan disimpan")}</th>
+                <th className="num">
+                  {t("Actions saved", "Tindakan disimpan")}
+                </th>
                 <th className="num">{t("Refused", "Ditolak")}</th>
                 <th>{t("Last active", "Kali terakhir aktif")}</th>
               </tr>
@@ -223,7 +252,7 @@ export function UsageReport({
       title={t("Feature usage by role", "Penggunaan ciri mengikut peranan")}
       detail={t(
         "What each role is meant to use against what was opened and saved. Some actions (corrections, cancellations) are rightly rare. Usage statistics only, not a performance ranking.",
-        "Apa yang setiap peranan patut gunakan berbanding apa yang dibuka dan disimpan. Sesetengah tindakan (pembetulan, pembatalan) memang jarang. Statistik penggunaan sahaja, bukan kedudukan prestasi.",
+        "Apa yang setiap peranan patut gunakan berbanding apa yang dibuka dan disimpan. Sesetengah tindakan (pembetulan, pembatalan) memang jarang. Statistik penggunaan sahaja, bukan kedudukan prestasi."
       )}
       action={
         <label className="inline-label">
@@ -242,23 +271,25 @@ export function UsageReport({
         </label>
       }
     >
-      {!result ? (
-        <Empty>{t("Loading usage…", "Memuatkan penggunaan…")}</Empty>
-      ) : result.error ? (
-        <Empty>
-          {result.error === "not-set-up"
-            ? t(
-                "Usage tracking is not set up on this backend yet (migration 20261116090000).",
-                "Penjejakan penggunaan belum disediakan pada backend ini (migrasi 20261116090000).",
-              )
-            : t(
-                "The usage report could not be loaded. Refresh to try again.",
-                "Laporan penggunaan tidak dapat dimuatkan. Muat semula untuk cuba lagi.",
-              )}
-        </Empty>
+      {result ? (
+        result.error ? (
+          <Empty>
+            {result.error === "not-set-up"
+              ? t(
+                  "Usage tracking is not set up on this backend yet (migration 20261116090000).",
+                  "Penjejakan penggunaan belum disediakan pada backend ini (migrasi 20261116090000)."
+                )
+              : t(
+                  "The usage report could not be loaded. Refresh to try again.",
+                  "Laporan penggunaan tidak dapat dimuatkan. Muat semula untuk cuba lagi."
+                )}
+          </Empty>
+        ) : (
+          <div className="usage-roles">{usage.map(section)}</div>
+        )
       ) : (
-        <div className="usage-roles">{usage.map(section)}</div>
+        <Empty>{t("Loading usage…", "Memuatkan penggunaan…")}</Empty>
       )}
     </Panel>
   );
-}
+};

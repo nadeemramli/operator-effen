@@ -7,9 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
-import { UsageReport } from "./usage-report";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
@@ -40,59 +38,7 @@ import {
   LoaderCircle,
   Undo2,
 } from "lucide-react";
-import { ProductionWorkspace, ProcessPicHistory } from "./production-workspace";
-import { SachetProductionRecords, StageRecords, when } from "./sachet-records";
-import { OrderWorkspace, PackerPackageSummary } from "./order-workspace";
-import { AwbIntake } from "./awb-intake";
-import { DriverTrips } from "./driver-trips";
-import { RecordStorage, StorageNotice, type Capacity } from "./record-storage";
-import { PackerProfiles, PackerUnlock } from "./packer-station";
-import { TeamProfiles } from "./team-profiles";
-import { channels } from "@/lib/awb-import";
-import { mergeOrders } from "@/lib/workspace-store";
-import {
-  allowedViews,
-  homeView,
-  resolveView,
-  type View,
-} from "@/lib/landing";
-import { NEW_PERSON, newPersonField, PersonBadge } from "./person-profile";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
-  ActionForm,
-  ErrorToast,
-  FormError,
-  fieldMessage,
-  Empty,
-  Metric,
-  Panel,
-  ProductName,
-  OrderProducts,
-  OrderQuantities,
-  Status,
-  fmt,
-  units,
-  type Field,
-  type FormSpec,
-} from "./draft-primitives";
+import { errorMessage } from "@/lib/error-message";
 import {
   available,
   batchReceived,
@@ -112,8 +58,6 @@ import {
   countLog,
   countVersions,
   latestCount,
-  type AdypocideReceipt,
-  type TeamRole,
   batchUnit,
   orderIssued,
   orderLines,
@@ -135,18 +79,78 @@ import {
   emptyHistory,
   mergeHistory,
   withHistory,
-  type Batch,
-  type Carton,
-  type Draft,
-  type History,
-  type Event as AuditEvent,
-  type Lang,
-  type Order,
-  type Role,
 } from "@/lib/draft";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { allowedViews, homeView, resolveView } from "@/lib/landing";
+import { mergeOrders } from "@/lib/workspace-store";
+import { channels } from "@/lib/awb-import";
+import { UsageReport } from "./usage-report";
+import { ProductionWorkspace, ProcessPicHistory } from "./production-workspace";
+import { SachetProductionRecords, StageRecords, when } from "./sachet-records";
+import { OrderWorkspace, PackerPackageSummary } from "./order-workspace";
+import { AwbIntake } from "./awb-intake";
+import { DriverTrips } from "./driver-trips";
+import { RecordStorage, StorageNotice } from "./record-storage";
+import { PackerProfiles, PackerUnlock } from "./packer-station";
+import { TeamProfiles } from "./team-profiles";
+import { NEW_PERSON, newPersonField, PersonBadge } from "./person-profile";
+import {
+  ActionForm,
+  ErrorToast,
+  FormError,
+  fieldMessage,
+  Empty,
+  Metric,
+  Panel,
+  ProductName,
+  OrderProducts,
+  OrderQuantities,
+  Status,
+  fmt,
+  units,
+} from "./draft-primitives";
+import type { Capacity } from "./record-storage";
+import type { Field, FormSpec } from "./draft-primitives";
+import type { ReactNode } from "react";
+import type {
+  AdypocideReceipt,
+  TeamRole,
+  Batch,
+  Carton,
+  Draft,
+  History,
+  Event as AuditEvent,
+  Lang,
+  Order,
+  Role,
+} from "@/lib/draft";
+import type { View } from "@/lib/landing";
 
-/** Sidebar labels and icons; which roles see each screen lives in lib/landing. */
-const navigation: Record<View, { en: string; ms: string; icon: typeof Factory }> = {
+/**
+ * Sidebar labels and icons; which roles see each screen lives in lib/landing.
+ */
+const navigation: Record<
+  View,
+  { en: string; ms: string; icon: typeof Factory }
+> = {
   production: { en: "Production", ms: "Pengeluaran", icon: Factory },
   warehouse: {
     en: "Stock in & inventory",
@@ -155,7 +159,11 @@ const navigation: Record<View, { en: string; ms: string; icon: typeof Factory }>
   },
   input: { en: "Input orders", ms: "Masukkan pesanan", icon: FileText },
   orders: { en: "Order management", ms: "Pengurusan pesanan", icon: FileText },
-  packing: { en: "Packing station", ms: "Stesen pembungkusan", icon: PackageCheck },
+  packing: {
+    en: "Packing station",
+    ms: "Stesen pembungkusan",
+    icon: PackageCheck,
+  },
   trips: { en: "Driver trips", ms: "Perjalanan pemandu", icon: Truck },
   tally: { en: "Daily tally", ms: "Jumlah akhir hari", icon: ClipboardList },
   overview: { en: "Overview", ms: "Gambaran", icon: LayoutDashboard },
@@ -236,7 +244,7 @@ const copy: Record<View, [string, string, string, string]> = {
   ],
 };
 
-type Actor = {
+interface Actor {
   kind: "member" | "preview";
   userId: string;
   role?: string;
@@ -247,10 +255,9 @@ type Actor = {
   scope?: "site" | "all-sites";
   capabilities?: string[];
   factory?: "bottle" | "sachet";
-};
-// A save that has not been acknowledged. Kept on this device until the server confirms it,
-// and only offered back to the same signed-in user and workspace.
-type PendingSave = {
+}
+// A save that has not been acknowledged. Kept on this device until the server confirms it, and only offered back to the same signed-in user and workspace.
+interface PendingSave {
   operationId: string;
   type: string;
   input: Record<string, unknown>;
@@ -258,7 +265,7 @@ type PendingSave = {
   userId?: string;
   workspaceId?: string;
   savedAt: string;
-};
+}
 const PENDING_KEY = "operator-pending-save";
 const readPending = (): PendingSave | null => {
   try {
@@ -280,8 +287,7 @@ const storedRole = (storage: () => Storage, key: string): Role | undefined => {
     return undefined;
   }
 };
-// The shared packer phone locks the unlocked packer after this long without a touch, so the
-// next person cannot save under the previous packer's name. The server session is longer.
+// The shared packer phone locks the unlocked packer after this long without a touch, so the next person cannot save under the previous packer's name. The server session is longer.
 const PACKER_IDLE_MS = 3 * 60 * 1000;
 // Assistant drivers are drivers now; a server still on the older role list maps across.
 const viewRole = (role?: string): Role =>
@@ -290,76 +296,84 @@ const viewRole = (role?: string): Role =>
     : roles.some((r) => r.id === role)
       ? (role as Role)
       : "packer";
-/** The sign-in address that brings the person back to the screen open in this tab. */
+/**
+ * The sign-in address that brings the person back to the screen open in this tab.
+ */
 const signInHref = (expired: boolean) => {
   const q = new URLSearchParams();
-  if (expired) q.set("expired", "1");
+  if (expired) {
+    q.set("expired", "1");
+  }
   const here = window.location.pathname + window.location.search;
-  if (here !== "/") q.set("next", here);
+  if (here !== "/") {
+    q.set("next", here);
+  }
   const query = q.toString();
-  return "/login" + (query ? "?" + query : "");
+  return `/login${query ? `?${query}` : ""}`;
 };
 
-export function DraftApp() {
+export const DraftApp = () => {
   const revisionRef = useRef(0);
-  const [actor, setActor] = useState<Actor | null>(null),
-    [workspaces, setWorkspaces] = useState<
-      { id: string; name: string; role: string }[]
-    >([]),
-    [pendingSave, setPendingSave] = useState<PendingSave | null>(null);
-  const member = actor?.kind === "member";
+  const [actor, setActor] = useState<Actor | null>(null);
+  const [workspaces, setWorkspaces] = useState<
+    { id: string; name: string; role: string }[]
+  >([]);
+  const [pendingSave, setPendingSave] = useState<PendingSave | null>(null);
+  const isMember = actor?.kind === "member";
   // Management members may look through any role's screens; their access stays Management.
-  const canViewAs = member && actor?.role === "management";
-  const router = useRouter(),
-    params = useSearchParams();
-  const [lang, setLang] = useState<Lang>("en"),
-    [role, setRole] = useState<Role>("management"),
-    // `live` is the site's records in use; `state`, which every screen reads, adds the
-    // older (archived) records the open screen asked for.
-    [live, setState] = useState<Draft | null>(null),
-    [older, setOlder] = useState<{ site: string; records: History }>({
-      site: "",
-      records: emptyHistory(),
-    }),
-    [look, setLook] = useState({ day: "", q: "" }),
-    [capacity, setCapacity] = useState<Capacity | null>(null),
-    [revision, setRevision] = useState(0);
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState(""),
-    [form, setForm] = useState<FormSpec | null>(null),
-    [formError, setFormError] = useState(""),
-    [formField, setFormField] = useState<string | undefined>(),
-    [formConflict, setFormConflict] = useState(false),
-    [toast, setToast] = useState("");
-  const [mobile, setMobile] = useState(false),
-    [light, setLight] = useState(false),
-    [reset, setReset] = useState(false),
-    [query, setQuery] = useState(""),
-    [channel] = useState("all"),
-    [packerProfile, setPackerProfile] = useState(""),
-    [packingDate, setPackingDate] = useState(today),
-    [orderDate, setOrderDate] = useState(today),
-    [packingSelection, setPackingSelection] = useState<string[]>([]),
-    [trace, setTrace] = useState<string | null>(null);
+  const canViewAs = isMember && actor?.role === "management";
+  const router = useRouter();
+  const params = useSearchParams();
+  const [lang, setLang] = useState<Lang>("en");
+  const [role, setRole] = useState<Role>("management");
+  // `live` is the site's records in use; `state`, which every screen reads, adds the
+  // older (archived) records the open screen asked for.
+  const [live, setState] = useState<Draft | null>(null);
+  const [older, setOlder] = useState<{ site: string; records: History }>({
+    site: "",
+    records: emptyHistory(),
+  });
+  const [look, setLook] = useState({ day: "", q: "" });
+  const [capacity, setCapacity] = useState<Capacity | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [form, setForm] = useState<FormSpec | null>(null);
+  const [formError, setFormError] = useState("");
+  const [formField, setFormField] = useState<string | undefined>();
+  const [formConflict, setFormConflict] = useState(false);
+  const [toast, setToast] = useState("");
+  const [mobile, setMobile] = useState(false);
+  const [light, setLight] = useState(false);
+  const [reset, setReset] = useState(false);
+  const [query, setQuery] = useState("");
+  const [channel] = useState("all");
+  const [packerProfile, setPackerProfile] = useState("");
+  const [packingDate, setPackingDate] = useState(today);
+  const [orderDate, setOrderDate] = useState(today);
+  const [packingSelection, setPackingSelection] = useState<string[]>([]);
+  const [trace, setTrace] = useState<string | null>(null);
   const t = (en: string, ms: string) => tr(lang, en, ms);
   // Display only: the server and database decide. Members get their site capabilities;
   // the fictional preview gets the previewed role's defaults inside the sandbox.
-  const caps: readonly string[] = member
+  const caps: readonly string[] = isMember
     ? (actor?.capabilities ?? [])
     : previewCapabilities(role);
   const can = (capability: string) => caps.includes(capability);
-  const operational = caps.some((c) => c !== "feedback.post");
+  const isOperational = caps.some((c) => c !== "feedback.post");
   const allowed = allowedViews(role).map((id) => ({ id, ...navigation[id] }));
-  const viewingAs = canViewAs && role !== "management";
+  const isViewingAs = canViewAs && role !== "management";
   const roleName = (id?: string) =>
     roles.find((r) => r.id === id)?.[lang === "ms" ? "ms" : "en"] ?? id;
   const view = resolveView(role, params.get("view"));
   // Feature usage: count the screen a member opens at their site (and again under a packer's
   // profile once their PIN unlocks it). A Management "view as" lens is a preview, not use.
-  const usageSite = member && !viewingAs ? actor?.workspaceId : undefined;
+  const usageSite = isMember && !isViewingAs ? actor?.workspaceId : undefined;
   useEffect(() => {
-    if (!usageSite) return;
+    if (!usageSite) {
+      return;
+    }
     void fetch("/api/usage", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -368,20 +382,27 @@ export function DraftApp() {
     }).catch(() => null);
   }, [usageSite, view, packerProfile]);
   const go = (next: View) => {
-    router.push("/?view=" + next);
+    router.push(`/?view=${next}`);
     setQuery("");
     setMobile(false);
   };
   const changeRole = (next: Role) => {
     setRole(next);
     try {
-      if (member) sessionStorage.setItem(VIEW_AS_KEY, next);
-      else localStorage.setItem(PREVIEW_ROLE_KEY, next);
+      if (isMember) {
+        sessionStorage.setItem(VIEW_AS_KEY, next);
+      } else {
+        localStorage.setItem(PREVIEW_ROLE_KEY, next);
+      }
     } catch {
-      /* Storage can be unavailable; the choice still applies to this page. */
+      /*
+      Storage can be unavailable; the choice still applies to this page.
+      */
     }
     // Keep the address and the screen in step when the new role cannot open this one.
-    if (!allowedViews(next).includes(view)) go(homeView(next));
+    if (!allowedViews(next).includes(view)) {
+      go(homeView(next));
+    }
     setQuery("");
     setTrace(null);
     setForm(null);
@@ -395,106 +416,121 @@ export function DraftApp() {
   };
   // Work dates whose orders the screens show: today, the order screen's day and the
   // packing day. A change reloads them (operational sites keep orders in their own table).
-  const viewDates = [...new Set([today(), orderDate, packingDate])].sort().join(",");
+  const viewDates = [...new Set([today(), orderDate, packingDate])]
+    .toSorted()
+    .join(",");
   const viewDatesRef = useRef(viewDates.split(","));
   // `silent`: a background refresh. It keeps the open screen, form and selections and
   // never shows an error; the next save or manual refresh reports any problem.
-  const load = useCallback(async (workspace?: string, silent = false) => {
-    try {
-      // Operational sites send the orders of the work dates on screen (orders table).
-      const res = await fetch(
-        "/api/draft?dates=" +
-          encodeURIComponent(viewDatesRef.current.join(",")) +
-          (workspace ? "&workspace=" + encodeURIComponent(workspace) : ""),
-        { cache: "no-store" },
-      );
-      if (res.status === 401) {
-        router.replace(signInHref(false));
-        router.refresh();
-        return;
-      }
-      if (!res.ok)
-        throw new Error("Workspace could not be loaded. Please refresh.");
-      const data = await res.json();
-      if (silent) {
-        // Another site may have been chosen meanwhile; only refresh the one on screen.
-        if (workspace && data.actor?.workspaceId !== workspace) return;
+  const load = useCallback(
+    async (workspace?: string, silent = false) => {
+      try {
+        // Operational sites send the orders of the work dates on screen (orders table).
+        const res = await fetch(
+          `/api/draft?dates=${encodeURIComponent(
+            viewDatesRef.current.join(",")
+          )}${workspace ? `&workspace=${encodeURIComponent(workspace)}` : ""}`,
+          { cache: "no-store" }
+        );
+        if (res.status === 401) {
+          router.replace(signInHref(false));
+          router.refresh();
+          return;
+        }
+        if (!res.ok) {
+          throw new Error("Workspace could not be loaded. Please refresh.");
+        }
+        const data = await res.json();
+        if (silent) {
+          // Another site may have been chosen meanwhile; only refresh the one on screen.
+          if (workspace && data.actor?.workspaceId !== workspace) {
+            return;
+          }
+          setState(data.state);
+          setCapacity(data.capacity ?? null);
+          setRevision(data.revision);
+          revisionRef.current = data.revision;
+          return;
+        }
         setState(data.state);
         setCapacity(data.capacity ?? null);
         setRevision(data.revision);
         revisionRef.current = data.revision;
-        return;
-      }
-      setState(data.state);
-      setCapacity(data.capacity ?? null);
-      setRevision(data.revision);
-      revisionRef.current = data.revision;
-      setActor(data.actor ?? null);
-      setWorkspaces(data.workspaces ?? []);
-      // Members act only in their server-assigned role; the preview switcher is ignored.
-      // Management may keep a "view as" lens, which never changes what they can save.
-      // The role is applied only now, once the server has said who this is: a guessed
-      // role would choose the screen, and a refresh would open on the wrong one.
-      setRole(
-        data.actor?.kind === "member"
-          ? data.actor.role === "management"
-            ? (storedRole(() => sessionStorage, VIEW_AS_KEY) ?? "management")
-            : viewRole(data.actor.role)
-          : (storedRole(() => localStorage, PREVIEW_ROLE_KEY) ?? "management"),
-      );
-      if (
-        data.actor?.kind === "member" &&
-        data.actor.capabilities?.includes("packing.record")
-      ) {
-        const session = await fetch(
-          "/api/packer-session?workspace=" +
-            encodeURIComponent(data.actor.workspaceId),
-          { cache: "no-store" },
-        )
-          .then((r): Promise<{ profileId?: string | null }> =>
-            r.ok ? r.json() : Promise.resolve({}),
+        setActor(data.actor ?? null);
+        setWorkspaces(data.workspaces ?? []);
+        // Members act only in their server-assigned role; the preview switcher is ignored.
+        // Management may keep a "view as" lens, which never changes what they can save.
+        // The role is applied only now, once the server has said who this is: a guessed
+        // role would choose the screen, and a refresh would open on the wrong one.
+        setRole(
+          data.actor?.kind === "member"
+            ? data.actor.role === "management"
+              ? (storedRole(() => sessionStorage, VIEW_AS_KEY) ?? "management")
+              : viewRole(data.actor.role)
+            : (storedRole(() => localStorage, PREVIEW_ROLE_KEY) ?? "management")
+        );
+        if (
+          data.actor?.kind === "member" &&
+          data.actor.capabilities?.includes("packing.record")
+        ) {
+          const session = await fetch(
+            `/api/packer-session?workspace=${encodeURIComponent(
+              data.actor.workspaceId
+            )}`,
+            { cache: "no-store" }
           )
-          .catch(() => ({ profileId: null }));
-        setPackerProfile(session.profileId ?? "");
+            .then((r): Promise<{ profileId?: string | null }> =>
+              r.ok ? r.json() : Promise.resolve({})
+            )
+            .catch(() => ({ profileId: null }));
+          setPackerProfile(session.profileId ?? "");
+        }
+        setPendingSave(readPending());
+        setError("");
+      } catch (error_) {
+        if (silent) {
+          return;
+        }
+        const message = errorMessage(error_, "Connection error.");
+        setError(message);
+        setToast(message);
       }
-      setPendingSave(readPending());
-      setError("");
-    } catch (e) {
-      if (silent) return;
-      const message = e instanceof Error ? e.message : "Connection error.";
-      setError(message);
-      setToast(message);
-    }
-  }, [router]);
+    },
+    [router]
+  );
   const dismissToast = useCallback(() => setToast(""), []);
-  // Keep the shared records fresh: when the tab becomes visible again, and every minute
-  // while nobody is filling in a form or waiting for a save.
-  const idle = !form && !busy && !reset;
+  // Keep the shared records fresh: when the tab becomes visible again, and every minute while nobody is filling in a form or waiting for a save.
+  const isIdle = !form && !busy && !reset;
   const workspaceId = actor?.workspaceId;
-  const ready = !!actor;
+  const isReady = !!actor;
   const state = useMemo(
     () =>
-      live && older.site === (workspaceId ?? "") ? withHistory(live, older.records) : live,
-    [live, older, workspaceId],
+      live && older.site === (workspaceId ?? "")
+        ? withHistory(live, older.records)
+        : live,
+    [live, older, workspaceId]
   );
   // Older records the open screen needs: finished batches, driver trips and supervisor
   // sort counts leave the site's document after 30 days without activity
   // (20261229100000_operator_archive.sql). They are fetched when a screen shows an old work
   // date, searches a batch number, or opens a record the document no longer holds.
-  const batchParam = params.get("batch"),
-    dateParam = params.get("date");
+  const batchParam = params.get("batch");
+  const dateParam = params.get("date");
   const olderWanted = useMemo(() => {
-    if (!live || !archiveHolds(live)) return "";
-    const from = new Date(today() + "T00:00:00Z");
+    if (!live || !archiveHolds(live)) {
+      return "";
+    }
+    const from = new Date(`${today()}T00:00:00Z`);
     from.setUTCDate(from.getUTCDate() - ARCHIVE_MIN_DAYS);
     const cutoff = from.toISOString().slice(0, 10);
     const days = [
       ...new Set(
         [dateParam, orderDate, packingDate, look.day].filter(
-          (d): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d < cutoff,
-        ),
+          (d): d is string =>
+            !!d && /^\d{4}-\d{2}-\d{2}$/u.test(d) && d < cutoff
+        )
       ),
-    ].sort();
+    ].toSorted();
     const cartons = new Set(live.cartons.map((c) => c.id));
     const known = (id: string) =>
       cartons.has(id) ||
@@ -509,46 +545,71 @@ export function DraftApp() {
           .map((i) => i.cartonId),
       ]),
     ]
-      .sort()
+      .toSorted()
       .slice(0, 50);
-    const text = (view === "trace" ? query : view === "production" ? look.q : "").trim();
+    const text = (
+      view === "trace" ? query : view === "production" ? look.q : ""
+    ).trim();
     const q = text.length >= 3 && text.length <= 40 ? text : "";
-    if (!days.length && !ids.length && !q) return "";
+    if (!days.length && !ids.length && !q) {
+      return "";
+    }
     const search = new URLSearchParams({ history: "1" });
-    if (days.length) search.set("days", days.join(","));
-    if (ids.length) search.set("ids", ids.join(","));
-    if (q) search.set("q", q);
+    if (days.length) {
+      search.set("days", days.join(","));
+    }
+    if (ids.length) {
+      search.set("ids", ids.join(","));
+    }
+    if (q) {
+      search.set("q", q);
+    }
     // Asked again when the archive changes (a record was archived or put back).
-    return (
-      search.toString() +
-      "#" +
-      [live.archive?.batches, live.archive?.trips, live.archive?.sortCounts].join("/")
-    );
-  }, [live, dateParam, batchParam, orderDate, packingDate, look, trace, query, view]);
+    return `${search.toString()}#${[
+      live.archive?.batches,
+      live.archive?.trips,
+      live.archive?.sortCounts,
+    ].join("/")}`;
+  }, [
+    live,
+    dateParam,
+    batchParam,
+    orderDate,
+    packingDate,
+    look,
+    trace,
+    query,
+    view,
+  ]);
   const olderFetched = useRef(new Set<string>());
   useEffect(() => {
-    if (!workspaceId || !olderWanted) return;
-    const key = workspaceId + "|" + olderWanted;
-    if (olderFetched.current.has(key)) return;
+    if (!workspaceId || !olderWanted) {
+      return;
+    }
+    const key = `${workspaceId}|${olderWanted}`;
+    if (olderFetched.current.has(key)) {
+      return;
+    }
     const timer = setTimeout(() => {
       olderFetched.current.add(key);
       void fetch(
-        "/api/draft?workspace=" +
-          encodeURIComponent(workspaceId) +
-          "&" +
-          olderWanted.split("#")[0],
-        { cache: "no-store" },
+        `/api/draft?workspace=${encodeURIComponent(workspaceId)}&${
+          olderWanted.split("#", 1)[0]
+        }`,
+        { cache: "no-store" }
       )
-        .then((res) => (res.ok ? res.json() : Promise.reject(new Error("history"))))
+        .then((res) =>
+          res.ok ? res.json() : Promise.reject(new Error("history"))
+        )
         .then((data: { history?: History }) =>
           // The newest copy of a record stands.
           setOlder((held) => ({
             site: workspaceId,
             records: mergeHistory(
               data.history ?? emptyHistory(),
-              held.site === workspaceId ? held.records : emptyHistory(),
+              held.site === workspaceId ? held.records : emptyHistory()
             ),
-          })),
+          }))
         )
         .catch(() => {
           // Older records are an addition to the screen; the next change asks again.
@@ -565,22 +626,28 @@ export function DraftApp() {
   }, [state]);
   useEffect(() => {
     viewDatesRef.current = viewDates.split(",");
-    if (!ready || loadedDates.current === viewDates) return;
+    if (!isReady || loadedDates.current === viewDates) {
+      return;
+    }
     loadedDates.current = viewDates;
     void load(workspaceId, true);
-  }, [viewDates, ready, workspaceId, load]);
+  }, [viewDates, isReady, workspaceId, load]);
   useEffect(() => {
-    if (!ready || !idle) return;
+    if (!isReady || !isIdle) {
+      return;
+    }
     const refresh = () => {
-      if (document.visibilityState === "visible") void load(workspaceId, true);
+      if (document.visibilityState === "visible") {
+        void load(workspaceId, true);
+      }
     };
-    const timer = setInterval(refresh, 60000);
+    const timer = setInterval(refresh, 60_000);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [ready, idle, workspaceId, load]);
+  }, [isReady, isIdle, workspaceId, load]);
   useEffect(() => {
     void Promise.resolve().then(() => {
       try {
@@ -591,24 +658,31 @@ export function DraftApp() {
         // Earlier builds kept the lens on the device; it now lives with the tab.
         localStorage.removeItem(VIEW_AS_KEY);
       } catch {
-        /* Storage can be unavailable; defaults apply. */
+        /*
+        Storage can be unavailable; defaults apply.
+        */
       }
       void load();
     });
   }, [load]);
   // Hooks stay above the early return below so they run in the same order every render.
   // Shared packer sign-in: the packer currently unlocked on this device.
-  const packerStation = role === "packer" && !viewingAs;
+  const isPackerStation = role === "packer" && !isViewingAs;
   const lastPackerTouch = useRef(0);
   const lockPacker = useCallback(async () => {
     setPackerProfile("");
     setPackingSelection([]);
     setForm(null);
-    if (member)
-      await fetch("/api/packer-session", { method: "DELETE" }).catch(() => null);
-  }, [member]);
+    if (isMember) {
+      await fetch("/api/packer-session", { method: "DELETE" }).catch(
+        () => null
+      );
+    }
+  }, [isMember]);
   useEffect(() => {
-    if (!packerStation || !packerProfile) return;
+    if (!isPackerStation || !packerProfile) {
+      return;
+    }
     lastPackerTouch.current = Date.now();
     const touch = () => {
       lastPackerTouch.current = Date.now();
@@ -616,17 +690,18 @@ export function DraftApp() {
     window.addEventListener("pointerdown", touch);
     window.addEventListener("keydown", touch);
     const timer = window.setInterval(() => {
-      if (Date.now() - lastPackerTouch.current > PACKER_IDLE_MS) void lockPacker();
-    }, 10000);
+      if (Date.now() - lastPackerTouch.current > PACKER_IDLE_MS) {
+        void lockPacker();
+      }
+    }, 10_000);
     return () => {
       window.removeEventListener("pointerdown", touch);
       window.removeEventListener("keydown", touch);
       window.clearInterval(timer);
     };
-  }, [packerStation, packerProfile, lockPacker]);
-  // Until the server says who is signed in, no screen is chosen: the role decides the
-  // screen, and a guessed role sent every refresh to that guess's first screen.
-  if (!actor)
+  }, [isPackerStation, packerProfile, lockPacker]);
+  // Until the server says who is signed in, no screen is chosen: the role decides the screen, and a guessed role sent every refresh to that guess's first screen.
+  if (!actor) {
     return (
       <main className="loading-state min-h-dvh" aria-live="polite">
         {error ? (
@@ -644,26 +719,32 @@ export function DraftApp() {
         )}
       </main>
     );
-  /** A page-level error: shown under the heading and as a toast at the bottom. */
+  }
+  /**
+   * A page-level error: shown under the heading and as a toast at the bottom.
+   */
   const fail = (message: string) => {
     setError(message);
     setToast(message);
   };
-  async function command(
+  const command = async (
     type: string,
     input: Record<string, unknown>,
     options: {
       retry?: PendingSave;
-      /** Show the error next to the caller's own button instead of at page level. */
+      /**
+       * Show the error next to the caller's own button instead of at page level.
+       */
       onError?: (message: string) => void;
-      /** Leave the open form in place: a preparatory save before the form's own. */
+      /**
+       * Leave the open form in place: a preparatory save before the form's own.
+       */
       keepForm?: boolean;
-    } = {},
-  ) {
+    } = {}
+  ) => {
     const { retry, onError, keepForm } = options;
-    if (viewingAs) {
-      if (onError) onError(viewOnlyMessage());
-      else fail(viewOnlyMessage());
+    if (isViewingAs) {
+      (onError ?? fail)(viewOnlyMessage());
       return null;
     }
     setBusy(true);
@@ -685,21 +766,26 @@ export function DraftApp() {
       try {
         localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
       } catch {
-        /* Storage can be unavailable; the open form still holds the entry. */
+        /*
+        Storage can be unavailable; the open form still holds the entry.
+        */
       }
       setPendingSave(pending);
     };
     const clear = () => {
       try {
-        if (readPending()?.operationId === pending.operationId)
+        if (readPending()?.operationId === pending.operationId) {
           localStorage.removeItem(PENDING_KEY);
+        }
       } catch {
-        /* ignore */
+        /*
+        ignore
+        */
       }
       setPendingSave(null);
     };
     keep();
-    let conflicted = false;
+    let isConflicted = false;
     try {
       let res: Response;
       try {
@@ -714,12 +800,13 @@ export function DraftApp() {
             dates: viewDatesRef.current,
           }),
         });
-      } catch {
+      } catch (error) {
         throw new Error(
           t(
             "Connection lost. Your entry is kept on this device — use Resubmit once you are back online. It will be saved only once.",
-            "Sambungan terputus. Entri anda disimpan pada peranti ini — gunakan Hantar semula apabila dalam talian. Ia hanya disimpan sekali.",
+            "Sambungan terputus. Entri anda disimpan pada peranti ini — gunakan Hantar semula apabila dalam talian. Ia hanya disimpan sekali."
           ),
+          { cause: error }
         );
       }
       if (res.status === 401) {
@@ -728,31 +815,33 @@ export function DraftApp() {
         throw new Error(
           t(
             "Your session ended. Your entry is kept on this device; sign in again to resubmit it.",
-            "Sesi anda tamat. Entri anda disimpan pada peranti ini; log masuk semula untuk menghantarnya.",
-          ),
+            "Sesi anda tamat. Entri anda disimpan pada peranti ini; log masuk semula untuk menghantarnya."
+          )
         );
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (res.status < 500) clear();
+        if (res.status < 500) {
+          clear();
+        }
         if (data.code === "packer-locked") {
           setPackerProfile("");
           setForm(null);
           fail(data.error);
           return null;
         }
-        // Someone else changed the same record: load their version now, keep the open form
-        // and its values, and let the person check and save again.
-        if (res.status === 409 && (data.code === "record" || data.code === "revision")) {
+        // Someone else changed the same record: load their version now, keep the open form and its values, and let the person check and save again.
+        if (
+          res.status === 409 &&
+          (data.code === "record" || data.code === "revision")
+        ) {
           await load(pending.workspaceId, true);
-          conflicted = true;
+          isConflicted = true;
           throw new Error(
-            (data.error ?? "") +
-              " " +
-              t(
-                "The latest version has been loaded — check it, then save again.",
-                "Versi terkini telah dimuatkan — semak, kemudian simpan semula.",
-              ),
+            `${data.error ?? ""} ${t(
+              "The latest version has been loaded — check it, then save again.",
+              "Versi terkini telah dimuatkan — semak, kemudian simpan semula."
+            )}`
           );
         }
         throw new Error(data.error ?? "Unable to save. Please refresh.");
@@ -762,79 +851,96 @@ export function DraftApp() {
       const next: Draft = data.ordersDelta
         ? {
             ...data.state,
-            orders: mergeOrders(stateRef.current?.orders ?? [], data.ordersDelta),
+            orders: mergeOrders(
+              stateRef.current?.orders ?? [],
+              data.ordersDelta
+            ),
           }
         : data.state;
       setState(next);
-      if (data.capacity) setCapacity(data.capacity);
+      if (data.capacity) {
+        setCapacity(data.capacity);
+      }
       setRevision(data.revision);
       revisionRef.current = data.revision;
-      if (!keepForm) setForm(null);
+      if (!keepForm) {
+        setForm(null);
+      }
       setReset(false);
       setNotice(
         data.replayed
           ? t(
               "This entry was already saved. No duplicate was created.",
-              "Entri ini telah disimpan. Tiada pendua dicipta.",
+              "Entri ini telah disimpan. Tiada pendua dicipta."
             )
-          : member
-            ? t("Saved to your site's records.", "Disimpan ke rekod tapak anda.")
+          : isMember
+            ? t(
+                "Saved to your site's records.",
+                "Disimpan ke rekod tapak anda."
+              )
             : t(
                 "Saved to the shared test workspace.",
-                "Disimpan ke ruang ujian bersama.",
-              ),
+                "Disimpan ke ruang ujian bersama."
+              )
       );
       return next;
-    } catch (e) {
-      const raw = e instanceof Error ? e.message : "Unable to save.";
-      setFormConflict(conflicted);
-      if (onError) onError(fieldMessage(raw, null, lang).message);
-      else if (form) {
+    } catch (error_) {
+      const raw = errorMessage(error_, "Unable to save.");
+      setFormConflict(isConflicted);
+      if (onError) {
+        onError(fieldMessage(raw, null, lang).message);
+      } else if (form) {
         const mapped = fieldMessage(raw, form, lang);
         setFormError(mapped.message);
         setFormField(mapped.field);
-      } else fail(raw);
+      } else {
+        fail(raw);
+      }
       return null;
     } finally {
       setBusy(false);
     }
-  }
+  };
   const viewOnlyMessage = () =>
     t(
       `You are viewing as ${roleName(role)}. Switch back to Management to make changes.`,
-      `Anda melihat sebagai ${roleName(role)}. Tukar kembali ke Pengurusan untuk membuat perubahan.`,
+      `Anda melihat sebagai ${roleName(role)}. Tukar kembali ke Pengurusan untuk membuat perubahan.`
     );
-  function show(spec: FormSpec) {
+  const show = (spec: FormSpec) => {
     setFormError("");
     setFormField(undefined);
     setNotice("");
-    if (viewingAs) {
+    if (isViewingAs) {
       fail(viewOnlyMessage());
       return;
     }
     setForm(spec);
-  }
+  };
   // The team whose preset names a person field offers: the signed-in supervisor's own.
   const picTeam: TeamRole | undefined = isTeamRole(role) ? role : undefined;
-  const canAddPeople = !!picTeam && can("members.manage") && !viewingAs;
+  const canAddPeople = !!picTeam && can("members.manage") && !isViewingAs;
   const pic = (
     name = "pic",
-    label = t("Person responsible (PIC)", "Orang bertanggungjawab (PIC)"),
+    label = t("Person responsible (PIC)", "Orang bertanggungjawab (PIC)")
   ): Field => {
     // Records store the name itself; packer profiles (PIN sign-in, referenced by ID) are
     // separate and never offered as process PICs. Only the site's own team profiles are
     // offered, in the preview as much as in an operational workspace: no sample names.
-    const presets = teamProfiles(state ?? { staffProfiles: undefined }, picTeam);
+    const presets = teamProfiles(
+      state ?? { staffProfiles: undefined },
+      picTeam
+    );
     const options = presets.map((p) => ({ value: p.name, label: p.name }));
-    if (!options.length && !canAddPeople)
+    if (!options.length && !canAddPeople) {
       return {
         name,
         label,
         hint: t(
           "Type the person's name. Supervisors add their team's names so they can be tapped instead.",
-          "Taip nama orang itu. Penyelia menambah nama pasukan supaya boleh dipilih.",
+          "Taip nama orang itu. Penyelia menambah nama pasukan supaya boleh dipilih."
         ),
       };
+    }
     return {
       name,
       label,
@@ -843,24 +949,26 @@ export function DraftApp() {
       newOption: canAddPeople ? t("Someone else", "Orang lain") : undefined,
       hint: t(
         "Tap who did the work. A name added here is offered to everyone at the site from now on.",
-        "Pilih siapa yang melakukan kerja. Nama yang ditambah di sini ditawarkan kepada semua di tapak mulai sekarang.",
+        "Pilih siapa yang melakukan kerja. Nama yang ditambah di sini ditawarkan kepada semua di tapak mulai sekarang."
       ),
     };
   };
   /**
-   * A person field set to "someone else": save the typed name as a team profile first, so
-   * the record stores a preset name. A name already on a team list, active or not, is reused
-   * as it is spelt there: a deactivated teammate must not come back as a duplicate.
+   * A person field set to "someone else": save the typed name as a team profile first, so the record stores a preset name. A name already on a team list, active or not, is reused as it is spelt there: a deactivated teammate must not come back as a duplicate.
    */
-  async function withNewPeople(
+  const withNewPeople = async (
     values: Record<string, unknown>,
     options: {
-      /** Person fields to resolve; by default the open dialog form's. */
+      /**
+       * Person fields to resolve; by default the open dialog form's.
+       */
       names?: string[];
-      /** Where to show a problem; by default on the open dialog form. */
+      /**
+       * Where to show a problem; by default on the open dialog form.
+       */
       onError?: (message: string) => void;
-    } = {},
-  ) {
+    } = {}
+  ) => {
     const next = { ...values };
     const names =
       options.names ??
@@ -868,13 +976,16 @@ export function DraftApp() {
         .filter((field) => field.type === "person")
         .map((field) => field.name);
     for (const name of names) {
-      if (next[name] !== NEW_PERSON) continue;
+      if (next[name] !== NEW_PERSON) {
+        continue;
+      }
       const typed = String(next[newPersonField(name)] ?? "").trim();
       delete next[newPersonField(name)];
       if (!typed) {
         const message = t("Type the person's name.", "Taip nama orang itu.");
-        if (options.onError) options.onError(message);
-        else {
+        if (options.onError) {
+          options.onError(message);
+        } else {
           setFormError(message);
           setFormField(newPersonField(name));
         }
@@ -882,7 +993,7 @@ export function DraftApp() {
       }
       const existing = (state?.staffProfiles ?? []).find(
         (p) =>
-          isTeamRole(p.role) && p.name.toLowerCase() === typed.toLowerCase(),
+          isTeamRole(p.role) && p.name.toLowerCase() === typed.toLowerCase()
       );
       if (existing) {
         next[name] = existing.name;
@@ -892,19 +1003,21 @@ export function DraftApp() {
         const saved = await command(
           "staff-profile-create",
           { profileId: crypto.randomUUID(), name: typed, role: picTeam },
-          { keepForm: true, onError: options.onError },
+          { keepForm: true, onError: options.onError }
         );
-        if (!saved) return null;
+        if (!saved) {
+          return null;
+        }
       }
       next[name] = typed;
     }
     return next;
-  }
+  };
   const number = (
     name: string,
     label: string,
     value?: number,
-    min = 0,
+    min = 0
   ): Field => ({ name, label, type: "number", value, min });
   const dateField: Field = {
     name: "date",
@@ -930,7 +1043,7 @@ export function DraftApp() {
       title: t("Record an AWB", "Rekod AWB"),
       description: t(
         "Type or scan the AWB reference using a barcode reader. Enter its contents, then confirm the order in Order management. Printing alone does not add an order.",
-        "Entri manual untuk draf. Gunakan rujukan ujian, bukan data peribadi pelanggan.",
+        "Entri manual untuk draf. Gunakan rujukan ujian, bukan data peribadi pelanggan."
       ),
       fields: [
         { name: "awb", label: t("AWB reference", "Rujukan AWB") },
@@ -949,17 +1062,17 @@ export function DraftApp() {
           label: t("Package name / SKU", "Nama pakej / SKU"),
           hint: t(
             "Use the same package name / SKU as your labels so orders group together.",
-            "Pakej contoh sahaja; pemetaan katalog sebenar menunggu pengesahan.",
+            "Pakej contoh sahaja; pemetaan katalog sebenar menunggu pengesahan."
           ),
         },
         number(
           "expected",
           t(
             "Expected product units in this parcel",
-            "Unit produk dijangka dalam bungkusan ini",
+            "Unit produk dijangka dalam bungkusan ini"
           ),
           undefined,
-          1,
+          1
         ),
         dateField,
         noteField(),
@@ -971,14 +1084,14 @@ export function DraftApp() {
       title: t("Receive a carton", "Terima karton"),
       description: t(
         "The carton number is the batch number. Record the units received and their rack.",
-        "Rekod unit dalam karton ini, kemudian tetapkan rak.",
+        "Rekod unit dalam karton ini, kemudian tetapkan rak."
       ),
       fields: [
         {
           name: "batchId",
           label: t(
             "Factory batch / outstanding transfer",
-            "Kelompok kilang / pindahan belum diterima",
+            "Kelompok kilang / pindahan belum diterima"
           ),
           type: "select",
           options: state?.batches
@@ -986,25 +1099,20 @@ export function DraftApp() {
               (b) =>
                 !b.cancelled &&
                 !isSachet(b.product) &&
-                b.sent > batchReceived(state, b),
+                b.sent > batchReceived(state, b)
             )
             .map((b) => ({
               value: b.id,
-              label:
-                product(b.product).name +
-                " · " +
-                b.code +
-                " · " +
-                (b.sent - batchReceived(state, b)) +
-                " " +
-                units(lang, batchUnit(b)),
+              label: `${product(b.product).name} · ${b.code} · ${
+                b.sent - batchReceived(state, b)
+              } ${units(lang, batchUnit(b))}`,
             })),
         },
         number(
           "qty",
           t("Units received in this carton", "Unit diterima dalam karton ini"),
           undefined,
-          1,
+          1
         ),
         { name: "rack", label: t("Rack / location", "Rak / lokasi") },
         pic(),
@@ -1016,7 +1124,7 @@ export function DraftApp() {
       title: t("Receive sachets for boxing", "Terima sachet untuk pengkotakan"),
       description: t(
         "Select the factory batch; its number is used for the cartons too. Production's send is not needed: a batch whose mixing and filling have a PIC is marked as sent by this receipt. Finished boxes are counted after boxing.",
-        "Pilih kelompok kilang; nombornya digunakan untuk karton juga. Kelompok yang belum dihantar oleh pengeluaran ditanda sebagai dihantar oleh penerimaan ini. Kotak siap akan dikira selepas pengkotakan.",
+        "Pilih kelompok kilang; nombornya digunakan untuk karton juga. Kelompok yang belum dihantar oleh pengeluaran ditanda sebagai dihantar oleh penerimaan ini. Kotak siap akan dikira selepas pengkotakan."
       ),
       fields: [
         {
@@ -1028,12 +1136,13 @@ export function DraftApp() {
               (b) =>
                 !b.cancelled &&
                 isSachet(b.product) &&
-                (batchTransferred(b) || batchRoute(b).status !== "needs-review") &&
-                !receipts.some((r) => r.batchId === b.id && !r.stockedAt),
+                (batchTransferred(b) ||
+                  batchRoute(b).status !== "needs-review") &&
+                receipts.every((r) => !(r.batchId === b.id && !r.stockedAt))
             )
             .map((b) => ({
               value: b.id,
-              label: product(b.product).name + " · " + b.code,
+              label: `${product(b.product).name} · ${b.code}`,
             })),
         },
         pic(),
@@ -1044,30 +1153,26 @@ export function DraftApp() {
       type: "stock-in-ady",
       title: t(
         "Finalize sachet box stock-in",
-        "Muktamadkan stok masuk kotak sachet",
+        "Muktamadkan stok masuk kotak sachet"
       ),
-      description:
-        receipt.ref +
-        " · " +
-        t(
-          "Finish boxing this receipt, then confirm the actual finished box count. Count only boxes not already stocked in. One box is one stock unit.",
-          "Selesaikan pengkotakan penerimaan ini, kemudian sahkan jumlah kotak siap sebenar. Kira hanya kotak yang belum direkod sebagai stok. Satu kotak ialah satu unit stok.",
-        ),
+      description: `${receipt.ref} · ${t(
+        "Finish boxing this receipt, then confirm the actual finished box count. Count only boxes not already stocked in. One box is one stock unit.",
+        "Selesaikan pengkotakan penerimaan ini, kemudian sahkan jumlah kotak siap sebenar. Kira hanya kotak yang belum direkod sebagai stok. Satu kotak ialah satu unit stok."
+      )}`,
       hidden: { receiptId: receipt.id },
       fields: [
         number(
           "boxes",
           t("Finished boxes counted", "Kotak siap dikira"),
           undefined,
-          0,
+          0
         ),
         { name: "rack", label: t("Rack / location", "Rak / lokasi") },
         pic("pic", t("Stock-in supervisor", "Penyelia stok masuk")),
       ],
       submit: t("Confirm box stock-in", "Sahkan stok masuk kotak"),
     });
-  // The same box count, entered from the batch's Shrink machine stage. The server uses the
-  // batch's receipt awaiting boxing, or records the receipt with the count.
+  // The same box count, entered from the batch's Shrink machine stage. The server uses the batch's receipt awaiting boxing, or records the receipt with the count.
   const enterBoxTotal = (batch: Batch) => {
     const counted = state ? batchBoxTotal(state, batch) : null;
     show({
@@ -1076,25 +1181,24 @@ export function DraftApp() {
         counted === null
           ? t("Enter total boxes", "Masukkan jumlah kotak")
           : t("Add boxes to the total", "Tambah kotak pada jumlah"),
-      description:
-        batch.code +
-        " · " +
-        (counted === null
+      description: `${batch.code} · ${
+        counted === null
           ? t(
               "Confirm the actual finished box count for this batch after the Shrink machine. One box is one stock unit.",
-              "Sahkan jumlah kotak siap sebenar bagi kelompok ini selepas mesin shrink. Satu kotak ialah satu unit stok.",
+              "Sahkan jumlah kotak siap sebenar bagi kelompok ini selepas mesin shrink. Satu kotak ialah satu unit stok."
             )
           : t(
               `${counted} boxes are already stocked in for this batch. Count only boxes not yet stocked in; they are added to the total.`,
-              `${counted} kotak sudah direkod sebagai stok bagi kelompok ini. Kira hanya kotak yang belum direkod; ia ditambah pada jumlah.`,
-            )),
+              `${counted} kotak sudah direkod sebagai stok bagi kelompok ini. Kira hanya kotak yang belum direkod; ia ditambah pada jumlah.`
+            )
+      }`,
       hidden: { batchId: batch.id },
       fields: [
         number(
           "boxes",
           t("Finished boxes counted", "Kotak siap dikira"),
           undefined,
-          0,
+          0
         ),
         { name: "rack", label: t("Rack / location", "Rak / lokasi") },
         pic("pic", t("Stock-in supervisor", "Penyelia stok masuk")),
@@ -1109,7 +1213,7 @@ export function DraftApp() {
       title: t("Record a return", "Rekod pemulangan"),
       description: t(
         "Choose the batch the returned stock belongs to. It goes back into that batch's carton on its rack.",
-        "Pilih kelompok stok yang dipulangkan. Ia dimasukkan semula ke karton kelompok itu di raknya.",
+        "Pilih kelompok stok yang dipulangkan. Ia dimasukkan semula ke karton kelompok itu di raknya."
       ),
       fields: [
         {
@@ -1119,20 +1223,22 @@ export function DraftApp() {
           options: (state?.batches ?? [])
             .filter(
               (b) =>
-                !b.cancelled && inventoryCartons.some((c) => c.batchId === b.id),
+                !b.cancelled && inventoryCartons.some((c) => c.batchId === b.id)
             )
-            .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id))
+            .toSorted((a, b) => (b.date + b.id).localeCompare(a.date + a.id))
             .map((b) => {
-              const cartons = inventoryCartons.filter((c) => c.batchId === b.id);
+              const cartons = inventoryCartons.filter(
+                (c) => c.batchId === b.id
+              );
               return {
                 value: b.id,
                 label: [
                   product(b.product).name,
                   b.code,
                   [...new Set(cartons.map((c) => c.rack))].join(", "),
-                  fmt(cartons.reduce((n, c) => n + available(state!, c), 0)) +
-                    " " +
-                    units(lang, product(b.product).unit),
+                  `${fmt(
+                    cartons.reduce((n, c) => n + available(state!, c), 0)
+                  )} ${units(lang, product(b.product).unit)}`,
                 ].join(" · "),
               };
             }),
@@ -1143,19 +1249,16 @@ export function DraftApp() {
   const returnDetails = (batchId: string) => {
     const batch = state?.batches.find((b) => b.id === batchId);
     const cartons = inventoryCartons.filter((c) => c.batchId === batchId);
-    if (!batch || !cartons.length) return;
+    if (!batch || !cartons.length) {
+      return;
+    }
     show({
       type: "return",
       title: t("Record a return", "Rekod pemulangan"),
-      description:
-        product(batch.product).name +
-        " · " +
-        batch.code +
-        " · " +
-        t(
-          "The quantity goes back into the carton below and becomes available again. The original stock issue stays as recorded.",
-          "Kuantiti dimasukkan semula ke karton di bawah dan tersedia semula. Pengeluaran stok asal kekal seperti direkod.",
-        ),
+      description: `${product(batch.product).name} · ${batch.code} · ${t(
+        "The quantity goes back into the carton below and becomes available again. The original stock issue stays as recorded.",
+        "Kuantiti dimasukkan semula ke karton di bawah dan tersedia semula. Pengeluaran stok asal kekal seperti direkod."
+      )}`,
       hidden: cartons.length === 1 ? { cartonId: cartons[0].id } : {},
       summary:
         cartons.length === 1
@@ -1164,10 +1267,10 @@ export function DraftApp() {
               { label: t("Rack", "Rak"), value: cartons[0].rack },
               {
                 label: t("Available now", "Tersedia sekarang"),
-                value:
-                  fmt(available(state!, cartons[0])) +
-                  " " +
-                  units(lang, cartons[0].unit),
+                value: `${fmt(available(state!, cartons[0]))} ${units(
+                  lang,
+                  cartons[0].unit
+                )}`,
               },
             ]
           : undefined,
@@ -1180,26 +1283,21 @@ export function DraftApp() {
                 type: "select" as const,
                 options: cartons.map((c) => ({
                   value: c.id,
-                  label:
-                    c.ref +
-                    " · " +
-                    c.rack +
-                    " · " +
-                    fmt(available(state!, c)) +
-                    " " +
-                    units(lang, c.unit),
+                  label: `${c.ref} · ${c.rack} · ${fmt(
+                    available(state!, c)
+                  )} ${units(lang, c.unit)}`,
                 })),
               },
             ]
           : []),
         number(
           "qty",
-          t("Quantity returned", "Kuantiti dipulangkan") +
-            " (" +
-            units(lang, product(batch.product).unit) +
-            ")",
+          `${t("Quantity returned", "Kuantiti dipulangkan")} (${units(
+            lang,
+            product(batch.product).unit
+          )})`,
           undefined,
-          1,
+          1
         ),
         {
           name: "reason",
@@ -1212,7 +1310,7 @@ export function DraftApp() {
           required: false,
           hint: t(
             "Optional. Not checked against orders; the parcel may be older than Operator.",
-            "Pilihan. Tidak disemak dengan pesanan; bungkusan mungkin lebih lama daripada Operator.",
+            "Pilihan. Tidak disemak dengan pesanan; bungkusan mungkin lebih lama daripada Operator."
           ),
         },
         pic(),
@@ -1227,47 +1325,48 @@ export function DraftApp() {
     show({
       type: "stock-add",
       title: t("Count stock to add", "Kira stok untuk ditambah"),
-      description:
-        c.ref +
-        " · " +
-        t(
-          `${onHand} ${unit} on record. The stock you count here is added to that balance. To correct the balance instead, use Recount.`,
-          `${onHand} ${unit} dalam rekod. Stok yang anda kira di sini ditambah pada baki itu. Untuk membetulkan baki, gunakan Kira semula.`,
-        ),
+      description: `${c.ref} · ${t(
+        `${onHand} ${unit} on record. The stock you count here is added to that balance. To correct the balance instead, use Recount.`,
+        `${onHand} ${unit} dalam rekod. Stok yang anda kira di sini ditambah pada baki itu. Untuk membetulkan baki, gunakan Kira semula.`
+      )}`,
       hidden: { cartonId: c.id },
       fields: [
-        number("qty", t("Stock to add", "Stok untuk ditambah") + " (" + unit + ")", undefined, 1),
+        number(
+          "qty",
+          `${t("Stock to add", "Stok untuk ditambah")} (${unit})`,
+          undefined,
+          1
+        ),
         noteField("note"),
         pic(),
       ],
       submit: t("Add to stock", "Tambah pada stok"),
     });
   };
-  // Recount: the carton's balance is reset to the counted total; its earlier count entries
-  // leave the list and stay in the audit log.
+  // Recount: the carton's balance is reset to the counted total; its earlier count entries leave the list and stay in the audit log.
   const recount = (c: Carton) => {
     const unit = units(lang, c.unit);
     const onHand = state ? available(state, c) : 0;
     show({
       type: "recount",
       title: t("Recount stock", "Kira semula stok"),
-      description:
-        c.ref +
-        " · " +
-        t(
-          `${onHand} ${unit} on record. Enter the recounted total for this carton: the balance is reset to it and the carton's earlier count entries are retired from the list. Everything stays in the audit log.`,
-          `${onHand} ${unit} dalam rekod. Masukkan jumlah kiraan semula untuk karton ini: baki ditetapkan semula kepadanya dan entri kiraan terdahulu karton ditamatkan daripada senarai. Semuanya kekal dalam log audit.`,
-        ),
+      description: `${c.ref} · ${t(
+        `${onHand} ${unit} on record. Enter the recounted total for this carton: the balance is reset to it and the carton's earlier count entries are retired from the list. Everything stays in the audit log.`,
+        `${onHand} ${unit} dalam rekod. Masukkan jumlah kiraan semula untuk karton ini: baki ditetapkan semula kepadanya dan entri kiraan terdahulu karton ditamatkan daripada senarai. Semuanya kekal dalam log audit.`
+      )}`,
       hidden: { cartonId: c.id },
       fields: [
-        number("total", t("Recounted total", "Jumlah kiraan semula") + " (" + unit + ")"),
+        number(
+          "total",
+          `${t("Recounted total", "Jumlah kiraan semula")} (${unit})`
+        ),
         {
           name: "reason",
           label: t("Why was it recounted?", "Mengapa dikira semula?"),
           type: "textarea",
           hint: t(
             "For example: wrong figure keyed in, or a physical stock take.",
-            "Contohnya: angka salah dimasukkan, atau kiraan stok fizikal.",
+            "Contohnya: angka salah dimasukkan, atau kiraan stok fizikal."
           ),
         },
         pic(),
@@ -1279,20 +1378,15 @@ export function DraftApp() {
     show({
       type: "pack",
       title: t("Record packed parcel", "Rekod bungkusan dibungkus"),
-      description:
-        o.awb +
-        " · " +
-        orderLines(o)
-          .map(
-            (l) =>
-              `${product(l.product).name}: ${l.expected} ${units(lang, product(l.product).unit)}`,
-          )
-          .join(" · ") +
-        " · " +
-        t(
-          "You are recording the actual packer's work as supervisor.",
-          "Anda merekod kerja pembungkus sebenar sebagai penyelia.",
-        ),
+      description: `${o.awb} · ${orderLines(o)
+        .map(
+          (l) =>
+            `${product(l.product).name}: ${l.expected} ${units(lang, product(l.product).unit)}`
+        )
+        .join(" · ")} · ${t(
+        "You are recording the actual packer's work as supervisor.",
+        "Anda merekod kerja pembungkus sebenar sebagai penyelia."
+      )}`,
       hidden: { id: o.id },
       fields: [
         {
@@ -1306,34 +1400,32 @@ export function DraftApp() {
         },
         ...orderLines(o).map((l) =>
           number(
-            o.lines ? "actual_" + l.product : "actual",
-            product(l.product).name +
-              " · " +
-              t("Actual packed", "Jumlah dibungkus") +
-              " (" +
-              units(lang, product(l.product).unit) +
-              ")",
-          ),
+            o.lines ? `actual_${l.product}` : "actual",
+            `${product(l.product).name} · ${t(
+              "Actual packed",
+              "Jumlah dibungkus"
+            )} (${units(lang, product(l.product).unit)})`
+          )
         ),
         pic("labelPic", t("AWB attached by", "AWB dilekatkan oleh")),
         {
           name: "occurredAt",
           label: t(
             "When it was packed (Malaysia time)",
-            "Masa dibungkus (waktu Malaysia)",
+            "Masa dibungkus (waktu Malaysia)"
           ),
           type: "datetime-local",
           required: false,
           hint: t(
             "Leave blank if just packed. For late entry, enter the actual time.",
-            "Biarkan kosong jika baru dibungkus. Untuk rekod lewat, masukkan masa sebenar.",
+            "Biarkan kosong jika baru dibungkus. Untuk rekod lewat, masukkan masa sebenar."
           ),
         },
         {
           name: "reason",
           label: t(
             "Reason, if someone other than the assigned packer packed it",
-            "Sebab, jika bukan pembungkus ditugaskan yang membungkus",
+            "Sebab, jika bukan pembungkus ditugaskan yang membungkus"
           ),
           type: "textarea",
           required: false,
@@ -1347,37 +1439,33 @@ export function DraftApp() {
     show({
       type: "pack-own",
       title: t("Record what I packed", "Rekod apa yang saya bungkus"),
-      description:
-        o.awb +
-        " · " +
-        orderLines(o)
-          .map(
-            (l) =>
-              `${product(l.product).name}: ${l.expected} ${units(lang, product(l.product).unit)}`,
-          )
-          .join(" · ") +
-        " · " +
-        t(
-          "Saved once under your name. Your supervisor corrects any mistake.",
-          "Disimpan sekali atas nama anda. Penyelia anda membetulkan sebarang kesilapan.",
-        ),
-      hidden: { id: o.id, ...(member ? {} : { profile: packerProfile }) },
+      description: `${o.awb} · ${orderLines(o)
+        .map(
+          (l) =>
+            `${product(l.product).name}: ${l.expected} ${units(lang, product(l.product).unit)}`
+        )
+        .join(" · ")} · ${t(
+        "Saved once under your name. Your supervisor corrects any mistake.",
+        "Disimpan sekali atas nama anda. Penyelia anda membetulkan sebarang kesilapan."
+      )}`,
+      hidden: { id: o.id, ...(!isMember && { profile: packerProfile }) },
       summary: [
         {
           label: t("Packer", "Pembungkus"),
-          value: staffName(state ?? { staffProfiles: undefined }, packerProfile),
+          value: staffName(
+            state ?? { staffProfiles: undefined },
+            packerProfile
+          ),
         },
       ],
       fields: orderLines(o).map((l) =>
         number(
-          o.lines ? "actual_" + l.product : "actual",
-          product(l.product).name +
-            " · " +
-            t("I packed", "Saya bungkus") +
-            " (" +
-            units(lang, product(l.product).unit) +
-            ")",
-        ),
+          o.lines ? `actual_${l.product}` : "actual",
+          `${product(l.product).name} · ${t(
+            "I packed",
+            "Saya bungkus"
+          )} (${units(lang, product(l.product).unit)})`
+        )
       ),
       submit: t("Save my count", "Simpan kiraan saya"),
     });
@@ -1385,13 +1473,10 @@ export function DraftApp() {
     show({
       type: "correct",
       title: t("Supervisor correction", "Pembetulan penyelia"),
-      description:
-        o.awb +
-        " · " +
-        t(
-          "The previous value and your reason remain in the activity log.",
-          "Nilai sebelumnya dan sebab anda kekal dalam log aktiviti.",
-        ),
+      description: `${o.awb} · ${t(
+        "The previous value and your reason remain in the activity log.",
+        "Nilai sebelumnya dan sebab anda kekal dalam log aktiviti."
+      )}`,
       hidden: { id: o.id },
       fields: [
         ...(o.lines
@@ -1413,14 +1498,14 @@ export function DraftApp() {
           type: "select",
           options: [
             { value: "expected", label: t("Expected units", "Unit dijangka") },
-            ...(o.actual !== null
-              ? [
+            ...(o.actual === null
+              ? []
+              : [
                   {
                     value: "actual",
                     label: t("Packed units", "Unit dibungkus"),
                   },
-                ]
-              : []),
+                ]),
           ],
         },
         number("qty", t("Corrected quantity", "Jumlah dibetulkan")),
@@ -1435,32 +1520,29 @@ export function DraftApp() {
     show({
       type: "dispatch",
       title: t("Record courier handover", "Rekod serahan kurier"),
-      description:
-        o.awb +
-        " · " +
-        t(
-          "Record the physical courier handover.",
-          "Rekod serahan fizikal kepada kurier.",
-        ),
+      description: `${o.awb} · ${t(
+        "Record the physical courier handover.",
+        "Rekod serahan fizikal kepada kurier."
+      )}`,
       hidden: { id: o.id },
       fields: [
         {
           name: "reference",
           label: t(
             "Handover / manifest reference",
-            "Rujukan serahan / manifes",
+            "Rujukan serahan / manifes"
           ),
         },
         pic(),
         {
           ...noteField("note", variance(o) !== 0),
           hint:
-            variance(o) !== 0
-              ? t(
+            variance(o) === 0
+              ? undefined
+              : t(
                   "Count mismatch: explain the exception before recording handover.",
-                  "Jumlah berbeza: jelaskan pengecualian sebelum merekod serahan.",
-                )
-              : undefined,
+                  "Jumlah berbeza: jelaskan pengecualian sebelum merekod serahan."
+                ),
         },
       ],
     });
@@ -1470,7 +1552,7 @@ export function DraftApp() {
       title: t("Record end-of-day review", "Rekod semakan akhir hari"),
       description: t(
         "Records a supervisor's review. It does not mark batches as QC-passed or lock later corrections.",
-        "Merekod semakan penyelia. Ini tidak meluluskan QC atau mengunci pembetulan kemudian.",
+        "Merekod semakan penyelia. Ini tidak meluluskan QC atau mengunci pembetulan kemudian."
       ),
       fields: [
         dateField,
@@ -1478,7 +1560,7 @@ export function DraftApp() {
           ...noteField("note", true),
           label: t(
             "Review notes and outstanding issues",
-            "Catatan semakan dan isu tertunggak",
+            "Catatan semakan dan isu tertunggak"
           ),
         },
       ],
@@ -1492,11 +1574,11 @@ export function DraftApp() {
       description: review
         ? t(
             "Your comment is visible in the shared review log.",
-            "Komen anda boleh dilihat dalam log semakan bersama.",
+            "Komen anda boleh dilihat dalam log semakan bersama."
           )
         : t(
             "Mention the screen, the task and what you expected to happen.",
-            "Nyatakan skrin, tugas dan perkara yang anda jangkakan.",
+            "Nyatakan skrin, tugas dan perkara yang anda jangkakan."
           ),
       fields: [
         {
@@ -1508,7 +1590,7 @@ export function DraftApp() {
           name: "entity",
           label: t(
             "Related batch, AWB or screen",
-            "Kelompok, AWB atau skrin berkaitan",
+            "Kelompok, AWB atau skrin berkaitan"
           ),
           required: false,
         },
@@ -1516,7 +1598,7 @@ export function DraftApp() {
     });
   // Active packers only: a parcel is packed by someone on today's list.
   const packerOptions = packerProfiles(
-    state ?? { staffProfiles: undefined },
+    state ?? { staffProfiles: undefined }
   ).map((p) => ({ value: p.id, label: p.name }));
   // Everyone with a profile at the site: team names are stored as names, packers by ID.
   const reportPeople = () =>
@@ -1538,20 +1620,15 @@ export function DraftApp() {
             (!packingSelection.length || packingSelection.includes(o.id)))) &&
         (channel === "all" || o.channel === channel) &&
         search(
-          o.awb +
-            " " +
-            orderLines(o)
-              .map((l) => product(l.product).name)
-              .join(" ") +
-            " " +
-            o.package,
-        ),
+          `${o.awb} ${orderLines(o)
+            .map((l) => product(l.product).name)
+            .join(" ")} ${o.package}`
+        )
     ) ?? [];
   const receipts = state ? adypocideReceipts(state) : [];
   const pendingBoxing = receipts.filter((r) => !r.stockedAt);
   const inventoryCartons = state ? stockCartons(state) : [];
-  // The stock-count list: each bottle or capsule carton's entries since its last recount,
-  // newest first across cartons; the recount entry carries the entries it retired.
+  // The stock-count list: each bottle or capsule carton's entries since its last recount, newest first across cartons; the recount entry carries the entries it retired.
   const countRows = state
     ? inventoryCartons
         .filter((c) => !isSachet(c.product))
@@ -1563,7 +1640,7 @@ export function DraftApp() {
             retired: entry.kind === "recount" ? log.retired : [],
           }));
         })
-        .sort((x, y) => y.entry.at.localeCompare(x.entry.at))
+        .toSorted((x, y) => y.entry.at.localeCompare(x.entry.at))
     : [];
   const pending = state?.orders.filter((o) => !o.dispatched) ?? [];
   const mismatches =
@@ -1584,174 +1661,164 @@ export function DraftApp() {
       ? (state?.issues
           .filter((i) => i.orderId === selectedOrder.id)
           .map(
-            (i) => state.cartons.find((c) => c.id === i.cartonId)?.batchId,
+            (i) => state.cartons.find((c) => c.id === i.cartonId)?.batchId
           ) ?? [])
       : []),
   ]);
   const events = state?.events.filter((e) => traceIds.has(e.entity)) ?? [];
 
-  function orderTable(actions: boolean) {
-    return (
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>{t("AWB / source", "AWB / sumber")}</th>
-              <th>{t("Product / package", "Produk / pakej")}</th>
-              <th className="num">{t("Expected", "Dijangka")}</th>
-              <th className="num">{t("Issued", "Dikeluarkan")}</th>
-              <th className="num">{t("Packed", "Dibungkus")}</th>
-              <th>{t("Status", "Status")}</th>
-              <th>
-                <span className="sr-only">{t("Actions", "Tindakan")}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredOrders.map((o) => (
-              <tr key={o.id}>
-                <td>
-                  <button
-                    className="record-link mono"
+  const orderTable = (actions: boolean) => (
+    <div className="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>{t("AWB / source", "AWB / sumber")}</th>
+            <th>{t("Product / package", "Produk / pakej")}</th>
+            <th className="num">{t("Expected", "Dijangka")}</th>
+            <th className="num">{t("Issued", "Dikeluarkan")}</th>
+            <th className="num">{t("Packed", "Dibungkus")}</th>
+            <th>{t("Status", "Status")}</th>
+            <th>
+              <span className="sr-only">{t("Actions", "Tindakan")}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {filteredOrders.map((o) => (
+            <tr key={o.id}>
+              <td>
+                <button
+                  type="button"
+                  className="record-link mono"
+                  onClick={() => setTrace(o.id)}
+                >
+                  {o.awb}
+                </button>
+                <small>
+                  {[o.channel, o.store, o.courier].filter(Boolean).join(" · ")}
+                </small>
+              </td>
+              <td>
+                <OrderProducts order={o} />
+                <small>{o.package}</small>
+              </td>
+              <td className="num">
+                <OrderQuantities order={o} lang={lang} field="expected" />
+              </td>
+              <td className="num">
+                <OrderQuantities
+                  order={o}
+                  lang={lang}
+                  field="issued"
+                  state={state!}
+                />
+              </td>
+              <td
+                className={`num ${
+                  variance(o) === null || variance(o) === 0
+                    ? ""
+                    : "text-warning"
+                }`}
+              >
+                <OrderQuantities order={o} lang={lang} field="actual" />
+              </td>
+              <td>
+                <Status order={o} lang={lang} />
+              </td>
+              <td>
+                {actions && role === "outbound" ? (
+                  <Button size="sm" variant="ghost" onClick={() => correct(o)}>
+                    {t("Correct", "Betulkan")}
+                  </Button>
+                ) : (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`${t("View record", "Lihat rekod")} ${o.awb}`}
                     onClick={() => setTrace(o.id)}
                   >
-                    {o.awb}
-                  </button>
-                  <small>
-                    {[o.channel, o.store, o.courier]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </small>
-                </td>
+                    <ChevronRight size={16} />
+                  </Button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!filteredOrders.length && (
+        <Empty>{t("No matching orders.", "Tiada pesanan sepadan.")}</Empty>
+      )}
+    </div>
+  );
+  const stockTable = () => (
+    <div className="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>{t("Product", "Produk")}</th>
+            <th className="num">{t("Stocked in", "Stok masuk")}</th>
+            <th className="num">{t("Available on rack", "Tersedia di rak")}</th>
+            <th className="num">
+              {t("Issued to packing", "Untuk pembungkusan")}
+            </th>
+            <th className="num">{t("Returned", "Dipulangkan")}</th>
+            <th>{t("Unit", "Unit")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {products.flatMap((p) =>
+            [p.unit].map((unit) => (
+              <tr key={p.id + unit}>
                 <td>
-                  <OrderProducts order={o} />
-                  <small>{o.package}</small>
+                  <ProductName id={p.id} />
                 </td>
                 <td className="num">
-                  <OrderQuantities order={o} lang={lang} field="expected" />
-                </td>
-                <td className="num">
-                  <OrderQuantities
-                    order={o}
-                    lang={lang}
-                    field="issued"
-                    state={state!}
-                  />
-                </td>
-                <td
-                  className={
-                    "num " +
-                    (variance(o) !== null && variance(o) !== 0
-                      ? "text-warning"
-                      : "")
-                  }
-                >
-                  <OrderQuantities order={o} lang={lang} field="actual" />
-                </td>
-                <td>
-                  <Status order={o} lang={lang} />
-                </td>
-                <td>
-                  {actions && role === "outbound" ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => correct(o)}
-                    >
-                      {t("Correct", "Betulkan")}
-                    </Button>
-                  ) : (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={t("View record", "Lihat rekod") + " " + o.awb}
-                      onClick={() => setTrace(o.id)}
-                    >
-                      <ChevronRight size={16} />
-                    </Button>
+                  {fmt(
+                    inventoryCartons
+                      .filter((c) => c.product === p.id)
+                      .reduce((n, c) => n + c.qty, 0)
                   )}
                 </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!filteredOrders.length && (
-          <Empty>{t("No matching orders.", "Tiada pesanan sepadan.")}</Empty>
-        )}
-      </div>
-    );
-  }
-  function stockTable() {
-    return (
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>{t("Product", "Produk")}</th>
-              <th className="num">{t("Stocked in", "Stok masuk")}</th>
-              <th className="num">
-                {t("Available on rack", "Tersedia di rak")}
-              </th>
-              <th className="num">
-                {t("Issued to packing", "Untuk pembungkusan")}
-              </th>
-              <th className="num">{t("Returned", "Dipulangkan")}</th>
-              <th>{t("Unit", "Unit")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {products.flatMap((p) =>
-              [p.unit].map((unit) => (
-                <tr key={p.id + unit}>
-                  <td>
-                    <ProductName id={p.id} />
-                  </td>
-                  <td className="num">
-                    {fmt(
-                      inventoryCartons
-                        .filter((c) => c.product === p.id)
-                        .reduce((n, c) => n + c.qty, 0),
-                    )}
-                  </td>
-                  <td className="num font-medium">
-                    {fmt(
-                      state!.cartons
-                        .filter((c) => c.product === p.id && c.unit === unit)
-                        .reduce((n, c) => n + available(state!, c), 0),
-                    )}
-                  </td>
-                  <td className="num">
-                    {fmt(
-                      state!.issues
-                        .filter((i) =>
-                          state!.cartons.some(
-                            (c) =>
-                              c.id === i.cartonId &&
-                              c.product === p.id &&
-                              c.unit === unit,
-                          ),
+                <td className="num font-medium">
+                  {fmt(
+                    state!.cartons
+                      .filter((c) => c.product === p.id && c.unit === unit)
+                      .reduce((n, c) => n + available(state!, c), 0)
+                  )}
+                </td>
+                <td className="num">
+                  {fmt(
+                    state!.issues
+                      .filter((i) =>
+                        state!.cartons.some(
+                          (c) =>
+                            c.id === i.cartonId &&
+                            c.product === p.id &&
+                            c.unit === unit
                         )
-                        .reduce((n, i) => n + i.qty, 0),
-                    )}
-                  </td>
-                  <td className="num">
-                    {fmt(
-                      state!.cartons
-                        .filter((c) => c.product === p.id && c.unit === unit)
-                        .reduce((n, c) => n + cartonReturned(state!, c), 0),
-                    )}
-                  </td>
-                  <td className="text-muted-foreground">{units(lang, unit)}</td>
-                </tr>
-              )),
-            )}
-          </tbody>
-        </table>
-      </div>
-    );
-  }
-  function exportReport() {
-    if (!state) return;
+                      )
+                      .reduce((n, i) => n + i.qty, 0)
+                  )}
+                </td>
+                <td className="num">
+                  {fmt(
+                    state!.cartons
+                      .filter((c) => c.product === p.id && c.unit === unit)
+                      .reduce((n, c) => n + cartonReturned(state!, c), 0)
+                  )}
+                </td>
+                <td className="text-muted-foreground">{units(lang, unit)}</td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+  const exportReport = () => {
+    if (!state) {
+      return;
+    }
     const rows: (string | number)[][] = [
       [
         "AWB",
@@ -1791,50 +1858,51 @@ export function DraftApp() {
           o.labelPic,
           o.dispatched ? "Yes" : "No",
           o.handoverRef,
-        ]),
-      ),
+        ])
+      )
     );
     const csv = rows
       .map((row) =>
         row
           .map((value) => {
             let x = String(value);
-            if (/^[=+@\-\t\r]/.test(x)) x = "'" + x;
-            return '"' + x.replaceAll('"', '""') + '"';
+            if (/^[=+@\-\t\r]/u.test(x)) {
+              x = `'${x}`;
+            }
+            return `"${x.replaceAll('"', '""')}"`;
           })
-          .join(","),
+          .join(",")
       )
       .join("\r\n");
     const url = URL.createObjectURL(
-      new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }),
+      new Blob([`\u{FEFF}${csv}`], { type: "text/csv;charset=utf-8" })
     );
     const a = document.createElement("a");
     a.href = url;
-    a.download = "operator-test-parcels-" + today() + ".csv";
+    a.download = `operator-test-parcels-${today()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-  }
-  function content(): ReactNode {
-    if (!state)
+  };
+  const content = (): ReactNode => {
+    if (!state) {
       return (
         <div className="loading-state">
           <LoaderCircle className="animate-spin" />
           <p>{t("Opening your workspace…", "Membuka ruang kerja anda…")}</p>
         </div>
       );
-    if (view === "overview")
+    }
+    if (view === "overview") {
       return (
         <>
           <div className="metrics-grid">
             <Metric
               label={t("Production batches", "Kelompok pengeluaran")}
               value={state.batches.filter((b) => !b.cancelled).length}
-              detail={
+              detail={`${
                 state.batches.filter((b) => !b.cancelled && !batchComplete(b))
-                  .length +
-                " " +
-                t("in progress", "sedang diproses")
-              }
+                  .length
+              } ${t("in progress", "sedang diproses")}`}
               onClick={
                 role === "production" ? () => go("production") : undefined
               }
@@ -1842,18 +1910,17 @@ export function DraftApp() {
             <Metric
               label={t("AWBs to fulfil", "AWB untuk dipenuhi")}
               value={pending.length}
-              detail={
-                state.orders.length +
-                " " +
-                t("orders recorded in this workspace", "pesanan direkodkan")
-              }
+              detail={`${state.orders.length} ${t(
+                "orders recorded in this workspace",
+                "pesanan direkodkan"
+              )}`}
             />
             <Metric
               label={t("Courier handovers", "Serahan kurier")}
               value={state.orders.filter((o) => o.dispatched).length}
               detail={t(
                 "Parcels physically handed over",
-                "Bungkusan diserahkan secara fizikal",
+                "Bungkusan diserahkan secara fizikal"
               )}
               color="var(--success)"
             />
@@ -1862,7 +1929,7 @@ export function DraftApp() {
               value={mismatches.length}
               detail={t(
                 "Expected vs declared parcel contents",
-                "Kandungan dijangka berbanding direkodkan",
+                "Kandungan dijangka berbanding direkodkan"
               )}
               color="var(--warning)"
             />
@@ -1872,7 +1939,7 @@ export function DraftApp() {
               title={t("The operations pipeline", "Aliran operasi")}
               detail={t(
                 "All test records · each stage counts its own records",
-                "Semua rekod ujian · setiap peringkat mengira rekodnya sendiri",
+                "Semua rekod ujian · setiap peringkat mengira rekodnya sendiri"
               )}
             >
               <div className="pipeline">
@@ -1881,7 +1948,7 @@ export function DraftApp() {
                     icon: Factory,
                     title: t("Production", "Pengeluaran"),
                     count: state.batches.filter(
-                      (b) => !b.cancelled && batchComplete(b),
+                      (b) => !b.cancelled && batchComplete(b)
                     ).length,
                     unit: t("finished batches", "kelompok siap"),
                     color: "var(--info)",
@@ -1927,7 +1994,7 @@ export function DraftApp() {
                 <ShieldCheck size={15} />
                 {t(
                   "A recorded process is not automatically a QC pass.",
-                  "Proses direkodkan tidak bermaksud lulus QC secara automatik.",
+                  "Proses direkodkan tidak bermaksud lulus QC secara automatik."
                 )}
               </div>
             </Panel>
@@ -1935,12 +2002,16 @@ export function DraftApp() {
               title={t("Needs a closer look", "Perlu perhatian")}
               detail={t(
                 "Start with the exceptions",
-                "Mulakan dengan pengecualian",
+                "Mulakan dengan pengecualian"
               )}
             >
               <div className="attention-list">
                 {mismatches.slice(0, 2).map((o) => (
-                  <button key={o.id} onClick={() => setTrace(o.id)}>
+                  <button
+                    type="button"
+                    key={o.id}
+                    onClick={() => setTrace(o.id)}
+                  >
                     <span className="attention-icon">
                       <AlertTriangle size={17} />
                     </span>
@@ -1972,17 +2043,17 @@ export function DraftApp() {
                       <small>
                         {t(
                           "Finalize finished box counts in stock-in.",
-                          "Muktamadkan jumlah kotak siap di stok masuk.",
+                          "Muktamadkan jumlah kotak siap di stok masuk."
                         )}
                       </small>
                     </span>
                   </div>
                 )}
                 {!mismatches.length && (
-                  <p className="p-5 text-sm text-success">
+                  <p className="text-success p-5 text-sm">
                     {t(
                       "No parcel count mismatches.",
-                      "Tiada perbezaan jumlah bungkusan.",
+                      "Tiada perbezaan jumlah bungkusan."
                     )}
                   </p>
                 )}
@@ -1993,7 +2064,7 @@ export function DraftApp() {
             title={t("Inventory position", "Kedudukan inventori")}
             detail={t(
               "Bottles and finished sachet boxes are counted separately.",
-              "Botol dan kotak sachet siap dikira berasingan.",
+              "Botol dan kotak sachet siap dikira berasingan."
             )}
             action={
               <span className="status-pill tone-muted">
@@ -2007,7 +2078,7 @@ export function DraftApp() {
             title={t("Latest activity", "Aktiviti terkini")}
             detail={t(
               "Shared across everyone using the test login",
-              "Dikongsi dengan semua pengguna log masuk ujian",
+              "Dikongsi dengan semua pengguna log masuk ujian"
             )}
           >
             <div className="activity-list">
@@ -2027,7 +2098,7 @@ export function DraftApp() {
                           minute: "2-digit",
                           day: "numeric",
                           month: "short",
-                        },
+                        }
                       )}
                     </small>
                   </div>
@@ -2037,7 +2108,8 @@ export function DraftApp() {
           </Panel>
         </>
       );
-    if (view === "production")
+    }
+    if (view === "production") {
       return (
         <ProductionWorkspace
           role={role}
@@ -2050,12 +2122,13 @@ export function DraftApp() {
           resolvePeople={withNewPeople}
           number={number}
           closeDay={closeDay}
-          factoryScope={member ? actor?.factory : undefined}
+          factoryScope={isMember ? actor?.factory : undefined}
           onSearch={(q) => setLook((held) => ({ ...held, q }))}
           olderRecords={!!live && archiveHolds(live)}
         />
       );
-    if (view === "warehouse")
+    }
+    if (view === "warehouse") {
       return (
         <>
           <div className="toolbar">
@@ -2074,7 +2147,7 @@ export function DraftApp() {
                     <Boxes size={16} />
                     {t(
                       "Receive sachets for boxing",
-                      "Terima sachet untuk pengkotakan",
+                      "Terima sachet untuk pengkotakan"
                     )}
                   </Button>
                   <Button className="action-primary" onClick={receive}>
@@ -2092,11 +2165,11 @@ export function DraftApp() {
           <Panel
             title={t(
               "Sachets · warehouse boxing",
-              "Sachet · pengkotakan gudang",
+              "Sachet · pengkotakan gudang"
             )}
             detail={t(
               "Received cartons await boxing. The stock-in supervisor confirms finished boxes before they become inventory.",
-              "Karton diterima menunggu pengkotakan. Penyelia stok masuk mengesahkan kotak siap sebelum menjadi inventori.",
+              "Karton diterima menunggu pengkotakan. Penyelia stok masuk mengesahkan kotak siap sebelum menjadi inventori."
             )}
           >
             {receipts.length ? (
@@ -2107,7 +2180,7 @@ export function DraftApp() {
                       <th>
                         {t(
                           "Receipt carton / batch",
-                          "Karton penerimaan / kelompok",
+                          "Karton penerimaan / kelompok"
                         )}
                       </th>
                       <th>{t("Received by", "Diterima oleh")}</th>
@@ -2118,138 +2191,144 @@ export function DraftApp() {
                   <tbody>
                     {receipts.map((receipt) => {
                       const batch = state.batches.find(
-                        (b) => b.id === receipt.batchId,
+                        (b) => b.id === receipt.batchId
                       );
                       // Batches planned with a route need their warehouse stages first.
-                      const gated = !!batch?.route && !receipt.stockedAt;
+                      const isGated = !!batch?.route && !receipt.stockedAt;
                       const stages = batch ? warehouseStages(batch) : [];
                       const recorded = batch
                         ? stages.filter((k) => stageSatisfied(batch, k)).length
                         : 0;
-                      const ready = !gated || warehouseStagesDone(batch!);
+                      const ready = !isGated || warehouseStagesDone(batch!);
                       return (
-                      <Fragment key={receipt.id}>
-                      <tr>
-                        <td
-                          data-label={t("Product / batch", "Produk / kelompok")}
-                        >
-                          <ProductName
-                            id={
-                              state.batches.find(
-                                (b) => b.id === receipt.batchId,
-                              )!.product
-                            }
-                          />
-                          <small>
-                            <button
-                              className="record-link"
-                              onClick={() => setTrace(receipt.batchId)}
-                            >
-                              {
-                                state.batches.find(
-                                  (b) => b.id === receipt.batchId,
-                                )?.code
-                              }
-                            </button>
-                          </small>
-                        </td>
-                        <td data-label={t("Received by", "Diterima oleh")}>
-                          <PersonBadge
-                            name={receipt.pic}
-                            lang={lang}
-                            caption={t("Received by", "Diterima oleh")}
-                          />
-                        </td>
-                        <td data-label={t("Status", "Status")}>
-                          <span
-                            className={
-                              "status-pill " +
-                              (receipt.stockedAt
-                                ? "tone-success"
-                                : "tone-warning")
-                            }
-                          >
-                            {receipt.stockedAt
-                              ? t("Stocked in", "Stok direkodkan")
-                              : t(
-                                  "Awaiting box count",
-                                  "Menunggu kiraan kotak",
-                                )}
-                          </span>
-                          {gated && (
-                            <span
-                              className={
-                                "status-pill ml-1 " +
-                                (ready ? "tone-success" : "tone-info")
-                              }
-                            >
-                              {recorded}/{stages.length}{" "}
-                              {t("warehouse stages", "peringkat gudang")}
-                            </span>
-                          )}
-                        </td>
-                        <td
-                          className="actions"
-                          data-label={t("Action", "Tindakan")}
-                        >
-                          {receipt.stockedAt ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setTrace(receipt.stockCartonId!)}
-                            >
-                              {t("View stock", "Lihat stok")}
-                            </Button>
-                          ) : !can("stock.receive") ? (
-                            <span className="text-muted-foreground">—</span>
-                          ) : (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={busy || !ready}
-                                aria-describedby={
-                                  ready ? undefined : "box-gate-" + receipt.id
-                                }
-                                onClick={() => finalizeAdypocide(receipt)}
-                              >
-                                {t(
-                                  "Finalize box count",
-                                  "Muktamadkan kiraan kotak",
-                                )}
-                              </Button>
-                              {!ready && (
-                                <small
-                                  id={"box-gate-" + receipt.id}
-                                  className="field-hint block"
-                                >
-                                  {t(
-                                    `${recorded} of ${stages.length} warehouse stages recorded. Record the rest below first (Hologram can be skipped).`,
-                                    `${recorded} daripada ${stages.length} peringkat gudang direkod. Rekod selebihnya di bawah dahulu (Hologram boleh dilangkau).`,
-                                  )}
-                                </small>
+                        <Fragment key={receipt.id}>
+                          <tr>
+                            <td
+                              data-label={t(
+                                "Product / batch",
+                                "Produk / kelompok"
                               )}
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                      {gated && batch && (
-                        <tr className="receipt-stages">
-                          <td colSpan={4}>
-                            <StageRecords
-                              batch={batch}
-                              state={state}
-                              lang={lang}
-                              show={can("stage.record") ? show : undefined}
-                              pic={can("stage.record") ? pic : undefined}
-                              role={role}
-                              stageFilter="warehouse"
-                              canCountBoxes={can("stock.receive")}
-                            />
-                          </td>
-                        </tr>
-                      )}
-                      </Fragment>
+                            >
+                              <ProductName
+                                id={
+                                  state.batches.find(
+                                    (b) => b.id === receipt.batchId
+                                  )!.product
+                                }
+                              />
+                              <small>
+                                <button
+                                  type="button"
+                                  className="record-link"
+                                  onClick={() => setTrace(receipt.batchId)}
+                                >
+                                  {
+                                    state.batches.find(
+                                      (b) => b.id === receipt.batchId
+                                    )?.code
+                                  }
+                                </button>
+                              </small>
+                            </td>
+                            <td data-label={t("Received by", "Diterima oleh")}>
+                              <PersonBadge
+                                name={receipt.pic}
+                                lang={lang}
+                                caption={t("Received by", "Diterima oleh")}
+                              />
+                            </td>
+                            <td data-label={t("Status", "Status")}>
+                              <span
+                                className={`status-pill ${
+                                  receipt.stockedAt
+                                    ? "tone-success"
+                                    : "tone-warning"
+                                }`}
+                              >
+                                {receipt.stockedAt
+                                  ? t("Stocked in", "Stok direkodkan")
+                                  : t(
+                                      "Awaiting box count",
+                                      "Menunggu kiraan kotak"
+                                    )}
+                              </span>
+                              {isGated ? (
+                                <span
+                                  className={`status-pill ml-1 ${
+                                    ready ? "tone-success" : "tone-info"
+                                  }`}
+                                >
+                                  {recorded}/{stages.length}{" "}
+                                  {t("warehouse stages", "peringkat gudang")}
+                                </span>
+                              ) : null}
+                            </td>
+                            <td
+                              className="actions"
+                              data-label={t("Action", "Tindakan")}
+                            >
+                              {receipt.stockedAt ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setTrace(receipt.stockCartonId!)
+                                  }
+                                >
+                                  {t("View stock", "Lihat stok")}
+                                </Button>
+                              ) : can("stock.receive") ? (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy || !ready}
+                                    aria-describedby={
+                                      ready
+                                        ? undefined
+                                        : `box-gate-${receipt.id}`
+                                    }
+                                    onClick={() => finalizeAdypocide(receipt)}
+                                  >
+                                    {t(
+                                      "Finalize box count",
+                                      "Muktamadkan kiraan kotak"
+                                    )}
+                                  </Button>
+                                  {!ready && (
+                                    <small
+                                      id={`box-gate-${receipt.id}`}
+                                      className="field-hint block"
+                                    >
+                                      {t(
+                                        `${recorded} of ${stages.length} warehouse stages recorded. Record the rest below first (Hologram can be skipped).`,
+                                        `${recorded} daripada ${stages.length} peringkat gudang direkod. Rekod selebihnya di bawah dahulu (Hologram boleh dilangkau).`
+                                      )}
+                                    </small>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </td>
+                          </tr>
+                          {isGated && !!batch ? (
+                            <tr className="receipt-stages">
+                              <td colSpan={4}>
+                                <StageRecords
+                                  batch={batch}
+                                  state={state}
+                                  lang={lang}
+                                  show={can("stage.record") ? show : undefined}
+                                  pic={can("stage.record") ? pic : undefined}
+                                  role={role}
+                                  stageFilter="warehouse"
+                                  canCountBoxes={can("stock.receive")}
+                                />
+                              </td>
+                            </tr>
+                          ) : null}
+                        </Fragment>
                       );
                     })}
                   </tbody>
@@ -2259,7 +2338,7 @@ export function DraftApp() {
               <Empty>
                 {t(
                   "No sachet receipts yet. Receive a factory carton to begin boxing.",
-                  "Belum ada penerimaan sachet. Terima karton kilang untuk mula pengkotakan.",
+                  "Belum ada penerimaan sachet. Terima karton kilang untuk mula pengkotakan."
                 )}
               </Empty>
             )}
@@ -2268,7 +2347,7 @@ export function DraftApp() {
             title={t("On the racks", "Di rak")}
             detail={t(
               "Stock is deducted when issued to packing, not at courier handover.",
-              "Stok ditolak apabila dikeluarkan untuk pembungkusan, bukan semasa serahan kurier.",
+              "Stok ditolak apabila dikeluarkan untuk pembungkusan, bukan semasa serahan kurier."
             )}
           >
             <div className="table-scroll">
@@ -2290,6 +2369,7 @@ export function DraftApp() {
                     <tr key={c.id}>
                       <td>
                         <button
+                          type="button"
                           onClick={() => setTrace(c.id)}
                           className="record-link mono"
                         >
@@ -2302,7 +2382,7 @@ export function DraftApp() {
                               timeZone: "Asia/Kuala_Lumpur",
                               dateStyle: "medium",
                               timeStyle: "short",
-                            },
+                            }
                           )}
                         </small>
                       </td>
@@ -2354,7 +2434,7 @@ export function DraftApp() {
             title={t("Stock counts", "Kiraan stok")}
             detail={t(
               "Count stock adds what you counted to the carton's balance. Recount resets the balance to the counted total and retires the carton's earlier entries from this list; every entry stays in the audit log.",
-              "Kira stok menambah apa yang anda kira pada baki karton. Kira semula menetapkan semula baki kepada jumlah yang dikira dan menamatkan entri terdahulu karton daripada senarai ini; setiap entri kekal dalam log audit.",
+              "Kira stok menambah apa yang anda kira pada baki karton. Kira semula menetapkan semula baki kepada jumlah yang dikira dan menamatkan entri terdahulu karton daripada senarai ini; setiap entri kekal dalam log audit."
             )}
           >
             {countRows.length ? (
@@ -2376,7 +2456,7 @@ export function DraftApp() {
                       // A legacy physical count (before 2026-11-11): still reviewed with an
                       // adjustment until a recount of the carton retires it.
                       const legacy = e.count;
-                      const latest = legacy
+                      const isLatest = legacy
                         ? latestCount(state, carton)?.id === legacy.id
                         : true;
                       const label = (k: typeof e.kind) =>
@@ -2388,7 +2468,9 @@ export function DraftApp() {
                       return (
                         <tr
                           key={e.id}
-                          className={legacy && !latest ? "count-older" : undefined}
+                          className={
+                            legacy && !isLatest ? "count-older" : undefined
+                          }
                         >
                           <td className="mono">
                             {carton.ref}
@@ -2408,7 +2490,7 @@ export function DraftApp() {
                                 {t("Physical count", "Kiraan fizikal")}
                               </span>
                             )}
-                            {e.reason && e.reason !== "Stock added" && (
+                            {!!e.reason && e.reason !== "Stock added" && (
                               <small className="block">{e.reason}</small>
                             )}
                             {retired.length > 0 && (
@@ -2418,13 +2500,13 @@ export function DraftApp() {
                                   {retired
                                     .map(
                                       (r) =>
-                                        `${r.kind === "add" ? "+" + r.change : r.after} ${label(r.kind)} · ${when(r.at, lang)} · ${r.pic}`,
+                                        `${r.kind === "add" ? `+${r.change}` : r.after} ${label(r.kind)} · ${when(r.at, lang)} · ${r.pic}`
                                     )
                                     .join(" → ")}
                                 </li>
                               </ul>
                             )}
-                            {legacy?.supersedes && (
+                            {!!legacy?.supersedes && (
                               <ul className="count-history">
                                 {countVersions(state, legacy).map((v, i) => (
                                   <li key={v.id}>
@@ -2434,7 +2516,7 @@ export function DraftApp() {
                                       : t("recount", "kiraan semula")}
                                     {" · "}
                                     {when(v.at, lang)} · {v.pic}
-                                    {v.reason ? " · " + v.reason : ""}
+                                    {v.reason ? ` · ${v.reason}` : ""}
                                   </li>
                                 ))}
                               </ul>
@@ -2442,22 +2524,22 @@ export function DraftApp() {
                           </td>
                           <td className="num">{fmt(e.before)}</td>
                           <td
-                            className={
-                              "num " +
-                              (e.change !== null && e.change < 0
+                            className={`num ${
+                              e.change !== null && e.change < 0
                                 ? "text-warning"
-                                : "")
-                            }
+                                : ""
+                            }`}
                           >
                             {e.change === null
                               ? "—"
                               : (e.change > 0 ? "+" : "") + fmt(e.change)}
                           </td>
                           <td
-                            className={
-                              "num font-semibold " +
-                              (legacy && e.after !== e.before ? "text-warning" : "")
-                            }
+                            className={`num font-semibold ${
+                              legacy && e.after !== e.before
+                                ? "text-warning"
+                                : ""
+                            }`}
                           >
                             {fmt(e.after)}
                           </td>
@@ -2469,7 +2551,7 @@ export function DraftApp() {
                             />
                           </td>
                           <td className="actions">
-                            {legacy && (
+                            {!!legacy && (
                               <div className="count-actions">
                                 {legacy.adjusted ? (
                                   <span className="status-pill tone-success">
@@ -2479,53 +2561,58 @@ export function DraftApp() {
                                   <span className="status-pill tone-muted">
                                     {t("Balanced", "Seimbang")}
                                   </span>
-                                ) : !latest ? (
+                                ) : isLatest ? (
+                                  can("stock.adjust") ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() =>
+                                        show({
+                                          type: "adjust",
+                                          title: t(
+                                            "Adjust carton balance",
+                                            "Laraskan baki karton"
+                                          ),
+                                          description: t(
+                                            "The count remains in history. Record why the book balance should change.",
+                                            "Kiraan kekal dalam sejarah. Rekod sebab baki perlu diubah."
+                                          ),
+                                          hidden: { id: legacy.id },
+                                          fields: [
+                                            {
+                                              name: "reason",
+                                              label: t(
+                                                "Adjustment reason",
+                                                "Sebab pelarasan"
+                                              ),
+                                              type: "textarea",
+                                            },
+                                          ],
+                                        })
+                                      }
+                                    >
+                                      {t(
+                                        "Review adjustment",
+                                        "Semak pelarasan"
+                                      )}
+                                    </Button>
+                                  ) : (
+                                    <span className="status-pill tone-warning">
+                                      {t("Difference", "Perbezaan")}
+                                    </span>
+                                  )
+                                ) : (
                                   <span
                                     className="status-pill tone-muted"
                                     title={t(
                                       "A newer count of this carton exists; a recount retires both.",
-                                      "Kiraan lebih baharu untuk karton ini wujud; kiraan semula menamatkan kedua-duanya.",
+                                      "Kiraan lebih baharu untuk karton ini wujud; kiraan semula menamatkan kedua-duanya."
                                     )}
                                   >
                                     {t("Older count", "Kiraan lama")}
                                   </span>
-                                ) : !can("stock.adjust") ? (
-                                  <span className="status-pill tone-warning">
-                                    {t("Difference", "Perbezaan")}
-                                  </span>
-                                ) : (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() =>
-                                      show({
-                                        type: "adjust",
-                                        title: t(
-                                          "Adjust carton balance",
-                                          "Laraskan baki karton",
-                                        ),
-                                        description: t(
-                                          "The count remains in history. Record why the book balance should change.",
-                                          "Kiraan kekal dalam sejarah. Rekod sebab baki perlu diubah.",
-                                        ),
-                                        hidden: { id: legacy.id },
-                                        fields: [
-                                          {
-                                            name: "reason",
-                                            label: t(
-                                              "Adjustment reason",
-                                              "Sebab pelarasan",
-                                            ),
-                                            type: "textarea",
-                                          },
-                                        ],
-                                      })
-                                    }
-                                  >
-                                    {t("Review adjustment", "Semak pelarasan")}
-                                  </Button>
                                 )}
-                                {latest && can("stock.adjust") && (
+                                {isLatest && can("stock.adjust") ? (
                                   <Button
                                     size="sm"
                                     variant="ghost"
@@ -2533,7 +2620,7 @@ export function DraftApp() {
                                   >
                                     {t("Recount", "Kira semula")}
                                   </Button>
-                                )}
+                                ) : null}
                               </div>
                             )}
                           </td>
@@ -2547,7 +2634,7 @@ export function DraftApp() {
               <Empty>
                 {t(
                   "No stock counts yet. Use “Count stock” or “Recount” on a carton above.",
-                  "Belum ada kiraan stok. Gunakan “Kira stok” atau “Kira semula” pada karton di atas.",
+                  "Belum ada kiraan stok. Gunakan “Kira stok” atau “Kira semula” pada karton di atas."
                 )}
               </Empty>
             )}
@@ -2555,7 +2642,9 @@ export function DraftApp() {
           <SachetProductionRecords
             state={state}
             lang={lang}
-            show={can("stage.record") || can("stage.correct") ? show : undefined}
+            show={
+              can("stage.record") || can("stage.correct") ? show : undefined
+            }
             pic={can("stage.record") || can("stage.correct") ? pic : undefined}
             role={role}
             onTrace={(id) => setTrace(id)}
@@ -2573,7 +2662,8 @@ export function DraftApp() {
           )}
         </>
       );
-    if (view === "input")
+    }
+    if (view === "input") {
       return (
         <AwbIntake
           workspaceId={actor?.workspaceId}
@@ -2582,16 +2672,16 @@ export function DraftApp() {
           role={role}
           busy={busy}
           onCommand={command}
-          canMapSkus={can("orders.import") && !viewingAs}
+          canMapSkus={can("orders.import") && !isViewingAs}
         >
           <Panel
             title={t("Manual / scanned AWB", "AWB manual / diimbas")}
             detail={t(
               "For TikTok labels already printed, enter or scan the reference and enter the package contents. A barcode identifies the parcel; it does not supply its contents. PDF import is also available.",
-              "Untuk label TikTok sudah dicetak, masukkan atau imbas rujukan dan masukkan kandungan pakej. Kod bar mengenal pasti bungkusan sahaja. Import PDF juga tersedia.",
+              "Untuk label TikTok sudah dicetak, masukkan atau imbas rujukan dan masukkan kandungan pakej. Kod bar mengenal pasti bungkusan sahaja. Import PDF juga tersedia."
             )}
           >
-            <div className="p-6 space-y-4">
+            <div className="space-y-4 p-6">
               <Button className="action-primary" onClick={newOrder}>
                 <Plus size={16} />
                 {t("Enter an order", "Masukkan pesanan")}
@@ -2599,7 +2689,7 @@ export function DraftApp() {
               <p>
                 {t(
                   "New manual orders wait for review before joining daily demand.",
-                  "Pesanan manual baharu menunggu semakan sebelum ditambah ke permintaan harian.",
+                  "Pesanan manual baharu menunggu semakan sebelum ditambah ke permintaan harian."
                 )}
               </p>
               <Button variant="outline" onClick={() => go("orders")}>
@@ -2609,7 +2699,8 @@ export function DraftApp() {
           </Panel>
         </AwbIntake>
       );
-    if (view === "orders" || view === "tally")
+    }
+    if (view === "orders" || view === "tally") {
       return (
         <OrderWorkspace
           key={view}
@@ -2627,14 +2718,15 @@ export function DraftApp() {
           dispatch={dispatch}
         />
       );
-    if (view === "packing" && packerStation && !packerProfile)
+    }
+    if (view === "packing" && isPackerStation && !packerProfile) {
       return (
         <PackerUnlock
           state={state}
           lang={lang}
           date={packingDate}
           workspaceId={actor?.workspaceId}
-          preview={!member}
+          preview={!isMember}
           onUnlock={(id) => {
             setPackerProfile(id);
             setPackingSelection([]);
@@ -2642,10 +2734,11 @@ export function DraftApp() {
           }}
         />
       );
-    if (view === "packing")
+    }
+    if (view === "packing") {
       return (
         <>
-          {packerStation ? (
+          {isPackerStation ? (
             <div className="inline-note">
               <ShieldCheck size={18} />
               <span className="flex-1">
@@ -2653,43 +2746,47 @@ export function DraftApp() {
                 <strong>{staffName(state, packerProfile)}</strong>.{" "}
                 {t(
                   "Tap Done when you finish so the next person can choose their name.",
-                  "Tekan Selesai apabila habis supaya orang seterusnya boleh memilih nama mereka.",
+                  "Tekan Selesai apabila habis supaya orang seterusnya boleh memilih nama mereka."
                 )}
               </span>
-              <Button variant="outline" size="sm" onClick={() => void lockPacker()}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void lockPacker()}
+              >
                 {t("Done", "Selesai")}
               </Button>
             </div>
           ) : (
-          <label className="order-profile">
-            {t("Packer", "Pembungkus")}
-            <select
-              className="form-select"
-              value={packerProfile}
-              onChange={(e) => {
-                setPackerProfile(e.target.value);
-                setPackingSelection([]);
-              }}
-            >
-              <option value="">
-                {t(
-                  "Choose a packer to see their packages",
-                  "Pilih pembungkus untuk melihat pakej ditugaskan",
-                )}
-              </option>
-              {packerProfiles(state).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
+            <label className="order-profile">
+              {t("Packer", "Pembungkus")}
+              <select
+                className="form-select"
+                value={packerProfile}
+                onChange={(e) => {
+                  setPackerProfile(e.target.value);
+                  setPackingSelection([]);
+                }}
+              >
+                <option value="">
+                  {t(
+                    "Choose a packer to see their packages",
+                    "Pilih pembungkus untuk melihat pakej ditugaskan"
+                  )}
                 </option>
-              ))}
-            </select>
-            <small>
-              {t(
-                "Packers record their own counts on the shared packer sign-in with their PIN. You can also record for them and correct saved counts.",
-                "Pembungkus merekod kiraan sendiri pada log masuk pembungkus bersama dengan PIN mereka. Anda juga boleh merekod bagi pihak mereka dan membetulkan kiraan tersimpan.",
-              )}
-            </small>
-          </label>
+                {packerProfiles(state).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <small>
+                {t(
+                  "Packers record their own counts on the shared packer sign-in with their PIN. You can also record for them and correct saved counts.",
+                  "Pembungkus merekod kiraan sendiri pada log masuk pembungkus bersama dengan PIN mereka. Anda juga boleh merekod bagi pihak mereka dan membetulkan kiraan tersimpan."
+                )}
+              </small>
+            </label>
           )}
           {role === "outbound" && can("members.manage") && (
             <PackerProfiles
@@ -2697,7 +2794,7 @@ export function DraftApp() {
               lang={lang}
               busy={busy}
               workspaceId={actor?.workspaceId}
-              live={member}
+              live={isMember}
               command={command}
             />
           )}
@@ -2718,7 +2815,7 @@ export function DraftApp() {
               (o) =>
                 o.date === packingDate &&
                 !!packerProfile &&
-                o.assignedPacker === packerProfile,
+                o.assignedPacker === packerProfile
             )}
             lang={lang}
             onSelect={(ids) => {
@@ -2732,19 +2829,19 @@ export function DraftApp() {
                 (o) =>
                   !o.dispatched &&
                   o.assignedPacker === packerProfile &&
-                  packerProfile,
+                  packerProfile
               ).length
             }{" "}
             {t(
               "assigned AWBs awaiting handover",
-              "AWB ditugaskan menunggu serahan",
+              "AWB ditugaskan menunggu serahan"
             )}
           </div>
           <div className="inline-note">
             <PackageCheck size={18} />
             {t(
               "Record the actual quantity once for the person who packed it. Saved counts change only through a reasoned supervisor correction. No second QC check is required.",
-              "Rekod jumlah sebenar sekali bagi orang yang membungkus. Kiraan tersimpan hanya diubah melalui pembetulan penyelia bersebab. Tiada semakan QC kedua diperlukan.",
+              "Rekod jumlah sebenar sekali bagi orang yang membungkus. Kiraan tersimpan hanya diubah melalui pembetulan penyelia bersebab. Tiada semakan QC kedua diperlukan."
             )}
           </div>
           <SearchBox
@@ -2752,7 +2849,7 @@ export function DraftApp() {
             setQuery={setQuery}
             placeholder={t(
               "Search the AWB in front of you…",
-              "Cari AWB di hadapan anda…",
+              "Cari AWB di hadapan anda…"
             )}
           />
           {!!packingSelection.length && (
@@ -2766,15 +2863,16 @@ export function DraftApp() {
                 (o) =>
                   !o.dispatched &&
                   !!packerProfile &&
-                  o.assignedPacker === packerProfile,
+                  o.assignedPacker === packerProfile
               )
               .map((o) => (
                 <section className="packing-card" key={o.id}>
-                  <div className="flex justify-between items-start gap-3">
+                  <div className="flex items-start justify-between gap-3">
                     <span className="channel-label">{o.channel}</span>
                     <Status order={o} lang={lang} />
                   </div>
                   <button
+                    type="button"
                     className="record-link mono mt-4"
                     onClick={() => setTrace(o.id)}
                   >
@@ -2783,7 +2881,7 @@ export function DraftApp() {
                   <h2>
                     <OrderProducts order={o} />
                   </h2>
-                  <p className="text-sm text-muted-foreground">{o.package}</p>
+                  <p className="text-muted-foreground text-sm">{o.package}</p>
                   <div className="packing-counts">
                     <div>
                       <small>
@@ -2801,20 +2899,21 @@ export function DraftApp() {
                       <small>{t("Your recorded count", "Kiraan anda")}</small>
                       <strong
                         className={
-                          variance(o) !== null && variance(o) !== 0
-                            ? "text-warning"
-                            : ""
+                          variance(o) === null || variance(o) === 0
+                            ? ""
+                            : "text-warning"
                         }
                       >
                         <OrderQuantities order={o} lang={lang} field="actual" />
                       </strong>
                     </div>
                   </div>
-                  {o.actual !== null ? (
-                    <p className="text-xs text-muted-foreground mb-4">
-                      {t("Packed by", "Dibungkus oleh")} {staffName(state, o.packer)} ·{" "}
-                      {t("AWB", "AWB")}: {staffName(state, o.labelPic)}
-                      {o.packRecordedBy && (
+                  {o.actual === null ? null : (
+                    <p className="text-muted-foreground mb-4 text-xs">
+                      {t("Packed by", "Dibungkus oleh")}{" "}
+                      {staffName(state, o.packer)} · {t("AWB", "AWB")}:{" "}
+                      {staffName(state, o.labelPic)}
+                      {!!o.packRecordedBy && (
                         <>
                           <br />
                           {t("Entered by", "Direkod oleh")}{" "}
@@ -2822,57 +2921,63 @@ export function DraftApp() {
                         </>
                       )}
                     </p>
-                  ) : null}
-                  {packerStation ? (
+                  )}
+                  {isPackerStation ? (
                     o.actual === null ? (
                       <Button
                         className="action-primary w-full"
                         onClick={() => packOwn(o)}
                       >
-                        {t("Record what I packed", "Rekod apa yang saya bungkus")}
+                        {t(
+                          "Record what I packed",
+                          "Rekod apa yang saya bungkus"
+                        )}
                       </Button>
                     ) : (
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-muted-foreground text-xs">
                         {t(
                           "Saved. Ask your supervisor if it needs a correction.",
-                          "Disimpan. Minta penyelia anda jika perlu pembetulan.",
+                          "Disimpan. Minta penyelia anda jika perlu pembetulan."
                         )}
                       </p>
                     )
-                  ) : role !== "outbound" ? (
-                    <p className="text-xs text-muted-foreground">
+                  ) : role === "outbound" ? (
+                    o.actual === null ? (
+                      <Button
+                        className="action-primary w-full"
+                        onClick={() => pack(o)}
+                      >
+                        {t("Record actual quantity", "Rekod jumlah sebenar")}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        className="w-full"
+                        onClick={() => correct(o)}
+                      >
+                        {t("Supervisor correction", "Pembetulan penyelia")}
+                      </Button>
+                    )
+                  ) : (
+                    <p className="text-muted-foreground text-xs">
                       {role === "packer"
                         ? t(
                             "The packer or their supervisor records this count.",
-                            "Pembungkus atau penyelia mereka merekod kiraan ini.",
+                            "Pembungkus atau penyelia mereka merekod kiraan ini."
                           )
                         : t(
                             "View only. The stock-out supervisor records packed counts.",
-                            "Lihat sahaja. Penyelia stok keluar merekod kiraan dibungkus.",
+                            "Lihat sahaja. Penyelia stok keluar merekod kiraan dibungkus."
                           )}
                     </p>
-                  ) : o.actual === null ? (
-                    <Button
-                      className="action-primary w-full"
-                      onClick={() => pack(o)}
-                    >
-                      {t("Record actual quantity", "Rekod jumlah sebenar")}
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="outline"
-                      className="w-full"
-                      onClick={() => correct(o)}
-                    >
-                      {t("Supervisor correction", "Pembetulan penyelia")}
-                    </Button>
                   )}
                 </section>
               ))}
           </div>
         </>
       );
-    if (view === "trips")
+    }
+    if (view === "trips") {
       return (
         <DriverTrips
           state={state}
@@ -2880,13 +2985,14 @@ export function DraftApp() {
           canLog={can("trips.log")}
           canReview={can("trips.read")}
           userId={actor?.userId}
-          member={member}
-          workspace={member ? actor?.workspaceId : undefined}
+          member={isMember}
+          workspace={isMember ? actor?.workspaceId : undefined}
           show={show}
           onDate={(day) => setLook((held) => ({ ...held, day }))}
         />
       );
-    if (view === "trace")
+    }
+    if (view === "trace") {
       return (
         <>
           <SearchBox
@@ -2894,14 +3000,14 @@ export function DraftApp() {
             setQuery={setQuery}
             placeholder={t(
               "Search batch number, carton or AWB…",
-              "Cari nombor kelompok, karton atau AWB…",
+              "Cari nombor kelompok, karton atau AWB…"
             )}
           />
           <div className="inline-note">
             <ScanLine size={18} />
             {t(
               "Traceability follows recorded allocations. Declared parcel counts are not physical proof of every unit packed.",
-              "Jejak mengikut peruntukan direkodkan. Kiraan bungkusan bukan bukti fizikal setiap unit dibungkus.",
+              "Jejak mengikut peruntukan direkodkan. Kiraan bungkusan bukan bukti fizikal setiap unit dibungkus."
             )}
           </div>
           <Panel title={t("Batches & cartons", "Kelompok & karton")}>
@@ -2910,17 +3016,18 @@ export function DraftApp() {
                 .filter(
                   (b) =>
                     !b.cancelled &&
-                    (search(b.code + " " + product(b.product).name) ||
+                    (search(`${b.code} ${product(b.product).name}`) ||
                       state.cartons.some(
                         (c) =>
                           c.batchId === b.id &&
-                          search(c.ref + " " + (c.legacyRef ?? "")),
+                          search(`${c.ref} ${c.legacyRef ?? ""}`)
                       ) ||
-                      receipts.some((r) => r.batchId === b.id && search(r.ref))),
+                      receipts.some((r) => r.batchId === b.id && search(r.ref)))
                 )
                 .map((b) => (
                   <div className="trace-batch" key={b.id}>
                     <button
+                      type="button"
                       className="record-link mono"
                       onClick={() => setTrace(b.id)}
                     >
@@ -2933,6 +3040,7 @@ export function DraftApp() {
                         .filter((c) => c.batchId === b.id)
                         .map((c) => (
                           <button
+                            type="button"
                             className="carton-tag mono"
                             key={c.id}
                             onClick={() => setTrace(c.id)}
@@ -2951,14 +3059,15 @@ export function DraftApp() {
           </Panel>
         </>
       );
-    if (view === "reports")
+    }
+    if (view === "reports") {
       return (
         <>
           <div className="toolbar">
             <span className="inline-label">
               {t(
                 "All test records · Kuala Lumpur time",
-                "Semua rekod ujian · waktu Kuala Lumpur",
+                "Semua rekod ujian · waktu Kuala Lumpur"
               )}
             </span>
             <div className="flex gap-2">
@@ -2976,7 +3085,7 @@ export function DraftApp() {
             title={t("Stock movement review", "Semakan pergerakan stok")}
             detail={t(
               "Warehouse receipt and rack issue, by product and unit. Boxing output appears in available boxes.",
-              "Penerimaan gudang dan pengeluaran rak mengikut produk dan unit. Hasil pengkotakan muncul dalam kotak tersedia.",
+              "Penerimaan gudang dan pengeluaran rak mengikut produk dan unit. Hasil pengkotakan muncul dalam kotak tersedia."
             )}
           >
             {stockTable()}
@@ -2985,7 +3094,7 @@ export function DraftApp() {
             title={t("Parcel reconciliation", "Penyesuaian bungkusan")}
             detail={t(
               "Expected, issued and declared quantities remain independently visible.",
-              "Jumlah dijangka, dikeluarkan dan direkodkan dipaparkan secara berasingan.",
+              "Jumlah dijangka, dikeluarkan dan direkodkan dipaparkan secara berasingan."
             )}
           >
             {orderTable(false)}
@@ -2994,7 +3103,7 @@ export function DraftApp() {
             title={t("People & assignments", "Pasukan & tugasan")}
             detail={t(
               "Recorded work only, over the records in use and the orders on screen. Counts show assignments, not an individual performance ranking.",
-              "Kerja direkodkan sahaja, bagi rekod yang sedang digunakan dan pesanan pada skrin. Kiraan menunjukkan tugasan, bukan kedudukan prestasi individu.",
+              "Kerja direkodkan sahaja, bagi rekod yang sedang digunakan dan pesanan pada skrin. Kiraan menunjukkan tugasan, bukan kedudukan prestasi individu."
             )}
           >
             <div className="table-scroll">
@@ -3043,20 +3152,22 @@ export function DraftApp() {
               </table>
             </div>
           </Panel>
-          {live && <RecordStorage state={live} capacity={capacity} lang={lang} />}
-          {member && actor?.workspaceId && !viewingAs && (
+          {!!live && (
+            <RecordStorage state={live} capacity={capacity} lang={lang} />
+          )}
+          {isMember && !!actor?.workspaceId && !isViewingAs ? (
             <UsageReport
               lang={lang}
               workspaceId={actor.workspaceId}
               staffProfiles={state.staffProfiles ?? []}
               viewNames={navigation}
             />
-          )}
+          ) : null}
           <Panel
             title={t("Management review log", "Log semakan pengurusan")}
             detail={t(
               "Review, comment and request follow-up. Operational changes remain with supervisors.",
-              "Semak, komen dan minta susulan. Perubahan operasi kekal dengan penyelia.",
+              "Semak, komen dan minta susulan. Perubahan operasi kekal dengan penyelia."
             )}
           >
             {state.notes.filter((n) => n.kind === "review").length ? (
@@ -3092,6 +3203,7 @@ export function DraftApp() {
           </Panel>
         </>
       );
+    }
     return (
       <>
         <div className="test-intro">
@@ -3102,13 +3214,13 @@ export function DraftApp() {
             <h2>
               {t(
                 "Try a role. Follow a real day's work.",
-                "Cuba satu peranan. Ikuti kerja harian.",
+                "Cuba satu peranan. Ikuti kerja harian."
               )}
             </h2>
             <p>
               {t(
                 "Use the role switcher to move between stations. Saved changes are shared with everyone using this login.",
-                "Gunakan penukar peranan untuk beralih stesen. Perubahan disimpan dikongsi dengan semua pengguna log masuk ini.",
+                "Gunakan penukar peranan untuk beralih stesen. Perubahan disimpan dikongsi dengan semua pengguna log masuk ini."
               )}
             </p>
           </div>
@@ -3125,52 +3237,52 @@ export function DraftApp() {
                 t("Production supervisor", "Penyelia pengeluaran"),
                 t(
                   "Plan a batch, record each process and send finished output.",
-                  "Rancang kelompok, rekod setiap proses dan hantar hasil siap.",
+                  "Rancang kelompok, rekod setiap proses dan hantar hasil siap."
                 ),
               ],
               [
                 t("Stock-in supervisor", "Penyelia stok masuk"),
                 t(
                   "Receive cartons. Finalize sachet product box counts after boxing, or record a monthly stock count.",
-                  "Terima karton. Muktamadkan kiraan kotak produk sachet selepas pengkotakan, atau rekod kiraan stok bulanan.",
+                  "Terima karton. Muktamadkan kiraan kotak produk sachet selepas pengkotakan, atau rekod kiraan stok bulanan."
                 ),
               ],
               [
                 t("Office admin", "Admin pejabat"),
                 t(
                   "Add a test AWB with a package and expected quantity.",
-                  "Tambah AWB ujian dengan pakej dan jumlah dijangka.",
+                  "Tambah AWB ujian dengan pakej dan jumlah dijangka."
                 ),
               ],
               [
                 t("Stock-out supervisor", "Penyelia stok keluar"),
                 t(
                   "Count daily product requirements, issue rack stock and assign packages to packers.",
-                  "Kira keperluan produk harian, keluarkan stok rak dan tugaskan pakej kepada pembungkus.",
+                  "Kira keperluan produk harian, keluarkan stok rak dan tugaskan pakej kepada pembungkus."
                 ),
               ],
               [
                 t("Driver", "Pemandu"),
                 t(
                   "Log a trip with the assistant driver's name, pickup and arrival time, and a photo.",
-                  "Rekod perjalanan dengan nama pembantu pemandu, masa ambil dan tiba, serta gambar.",
+                  "Rekod perjalanan dengan nama pembantu pemandu, masa ambil dan tiba, serta gambar."
                 ),
               ],
               [
                 t("Packer", "Pembungkus"),
                 t(
                   "Enter the actual quantity and the two handlers for that parcel.",
-                  "Masukkan jumlah sebenar dan dua pengendali bungkusan itu.",
+                  "Masukkan jumlah sebenar dan dua pengendali bungkusan itu."
                 ),
               ],
               [
                 t(
                   "Stock-out supervisor / Management",
-                  "Penyelia stok keluar / Pengurusan",
+                  "Penyelia stok keluar / Pengurusan"
                 ),
                 t(
                   "Review any difference, record handover, then trace and comment.",
-                  "Semak perbezaan, rekod serahan, kemudian jejaki dan komen.",
+                  "Semak perbezaan, rekod serahan, kemudian jejaki dan komen."
                 ),
               ],
             ].map(([title, body], i) => (
@@ -3188,14 +3300,14 @@ export function DraftApp() {
           <ShieldCheck size={18} />
           {t(
             "This is a shared team test workspace. Role switching does not create separate staff identities. PDF imports use editable Fullkit starting quantities. Adypocide stock begins with supervisor-confirmed warehouse box counts. No order-platform, WhatsApp or Fullkit sync runs here.",
-            "Ini draf UI berfungsi. Penukar peranan memaparkan akses; ia tidak mencipta identiti kakitangan berasingan. Stok Adypocide bermula dengan kiraan kotak gudang yang disahkan penyelia. Tiada pesanan sebenar, mesej atau penyegerakan Fullkit dijalankan.",
+            "Ini draf UI berfungsi. Penukar peranan memaparkan akses; ia tidak mencipta identiti kakitangan berasingan. Stok Adypocide bermula dengan kiraan kotak gudang yang disahkan penyelia. Tiada pesanan sebenar, mesej atau penyegerakan Fullkit dijalankan."
           )}
         </div>
         <Panel
           title={t("Team feedback", "Maklum balas pasukan")}
           detail={t(
             "Shared notes for the next iteration",
-            "Catatan bersama untuk penambahbaikan seterusnya",
+            "Catatan bersama untuk penambahbaikan seterusnya"
           )}
         >
           {state.notes.filter((n) => n.kind === "feedback").length ? (
@@ -3231,7 +3343,7 @@ export function DraftApp() {
             <Empty>
               {t(
                 "Your team's feedback will appear here.",
-                "Maklum balas pasukan akan muncul di sini.",
+                "Maklum balas pasukan akan muncul di sini."
               )}
             </Empty>
           )}
@@ -3244,7 +3356,7 @@ export function DraftApp() {
             <p>
               {t(
                 "Reset all sample records and feedback for everyone using this login.",
-                "Tetapkan semula semua rekod contoh dan maklum balas untuk semua pengguna.",
+                "Tetapkan semula semua rekod contoh dan maklum balas untuk semua pengguna."
               )}
             </p>
           </div>
@@ -3254,7 +3366,7 @@ export function DraftApp() {
         </div>
       </>
     );
-  }
+  };
   const sidebar = (
     <>
       <div className="brand">
@@ -3271,8 +3383,9 @@ export function DraftApp() {
           .filter((n) => n.id !== "feedback")
           .map((n) => (
             <button
+              type="button"
               key={n.id}
-              className={"nav-item " + (view === n.id ? "active" : "")}
+              className={`nav-item ${view === n.id ? "active" : ""}`}
               onClick={() => go(n.id)}
             >
               <n.icon size={18} />
@@ -3283,7 +3396,8 @@ export function DraftApp() {
       </nav>
       <div className="sidebar-bottom">
         <button
-          className={"nav-item " + (view === "feedback" ? "active" : "")}
+          type="button"
+          className={`nav-item ${view === "feedback" ? "active" : ""}`}
           onClick={() => go("feedback")}
         >
           <MessageSquare size={18} />
@@ -3293,30 +3407,32 @@ export function DraftApp() {
           <span className="avatar">EF</span>
           <div>
             <strong>
-              {member
+              {isMember
                 ? actor?.name
                 : t("EFFEN test team", "Pasukan ujian EFFEN")}
             </strong>
             <small>
-              {member
+              {isMember
                 ? `${roles.find((r) => r.id === actor?.role)?.[lang === "ms" ? "ms" : "en"] ?? actor?.role} · ${actor?.workspaceName}`
                 : t("Shared test account", "Akaun ujian bersama")}
             </small>
           </div>
           <button
+            type="button"
             aria-label={t("Sign out", "Log keluar")}
             onClick={async () => {
               const res = await fetch("/api/logout", { method: "POST" });
               if (res.ok) {
                 router.replace("/login");
                 router.refresh();
-              } else
+              } else {
                 fail(
                   t(
                     "Unable to sign out. Please retry.",
-                    "Tidak dapat log keluar. Sila cuba lagi.",
-                  ),
+                    "Tidak dapat log keluar. Sila cuba lagi."
+                  )
                 );
+              }
             }}
           >
             <LogOut size={16} />
@@ -3329,7 +3445,7 @@ export function DraftApp() {
     <div className="app-layout">
       <aside className="sidebar desktop-sidebar">{sidebar}</aside>
       <Sheet open={mobile} onOpenChange={setMobile}>
-        <SheetContent side="left" className="p-0 w-72">
+        <SheetContent side="left" className="w-72 p-0">
           <SheetHeader className="sr-only">
             <SheetTitle>{t("Navigation", "Navigasi")}</SheetTitle>
             <SheetDescription>
@@ -3369,7 +3485,7 @@ export function DraftApp() {
               size="icon"
               aria-label={t(
                 "Toggle light / dark theme",
-                "Tukar tema cerah / gelap",
+                "Tukar tema cerah / gelap"
               )}
               onClick={() => {
                 document.documentElement.classList.toggle("dark", light);
@@ -3381,25 +3497,25 @@ export function DraftApp() {
             <span className="topbar-divider" />
             <span className="status-pill tone-success">
               <span className="live-dot" />
-              {member
+              {isMember
                 ? t("Site workspace", "Ruang kerja tapak")
                 : t("Test workspace", "Ruang ujian")}
             </span>
           </div>
         </header>
-        {member ? (
+        {isMember ? (
           <div className="draft-strip">
             <span>
               <ShieldCheck size={14} />
               {t("SIGNED IN", "LOG MASUK")}
               <span className="strip-detail">
-                {actor?.name} · {roleName(actor?.role)} ·{" "}
-                {actor?.workspaceName}
-                {(!operational || viewingAs) &&
-                  " · " + t("view only", "lihat sahaja")}
+                {actor?.name} · {roleName(actor?.role)} · {actor?.workspaceName}
+                {!isOperational || isViewingAs
+                  ? ` · ${t("view only", "lihat sahaja")}`
+                  : null}
               </span>
             </span>
-            {canViewAs && (
+            {canViewAs ? (
               <label htmlFor="view-as">
                 {t("View as", "Lihat sebagai")}
                 <select
@@ -3414,7 +3530,7 @@ export function DraftApp() {
                   ))}
                 </select>
               </label>
-            )}
+            ) : null}
             {workspaces.length > 1 && (
               <label htmlFor="site-switch">
                 {t("Site", "Tapak")}
@@ -3440,7 +3556,7 @@ export function DraftApp() {
               <span className="strip-detail">
                 {t(
                   "Fictional data · role preview does not grant operational access",
-                  "Data rekaan · pratonton peranan tidak memberi akses operasi",
+                  "Data rekaan · pratonton peranan tidak memberi akses operasi"
                 )}
               </span>
             </span>
@@ -3466,12 +3582,15 @@ export function DraftApp() {
               <div className="eyebrow">
                 {t("EFFEN OPERATIONS", "OPERASI EFFEN")} <span>/</span>{" "}
                 {new Date(
-                  (view === "production"
-                    ? (state?.batches.find((b) => b.id === params.get("batch"))
-                        ?.date ??
-                      params.get("date") ??
-                      today())
-                    : today()) + "T12:00:00+08:00",
+                  `${
+                    view === "production"
+                      ? (state?.batches.find(
+                          (b) => b.id === params.get("batch")
+                        )?.date ??
+                        params.get("date") ??
+                        today())
+                      : today()
+                  }T12:00:00+08:00`
                 ).toLocaleDateString(lang === "ms" ? "ms-MY" : "en-MY", {
                   timeZone: "Asia/Kuala_Lumpur",
                   day: "2-digit",
@@ -3483,7 +3602,7 @@ export function DraftApp() {
               <p>{copy[view][lang === "ms" ? 3 : 2]}</p>
             </div>
             <div className="page-heading-actions">
-              {state && canAddPeople && picTeam && (
+              {!!state && canAddPeople && !!picTeam ? (
                 <TeamProfiles
                   state={state}
                   lang={lang}
@@ -3491,13 +3610,13 @@ export function DraftApp() {
                   team={picTeam}
                   command={command}
                 />
-              )}
+              ) : null}
               <Button
                 variant="outline"
                 className="refresh-button"
                 aria-label={t(
                   "Refresh shared records",
-                  "Muat semula rekod bersama",
+                  "Muat semula rekod bersama"
                 )}
                 disabled={busy}
                 onClick={() => {
@@ -3526,26 +3645,32 @@ export function DraftApp() {
           <StorageNotice
             capacity={capacity}
             lang={lang}
-            early={can("members.manage") || role === "management" || role === "admin"}
+            early={
+              can("members.manage") || role === "management" || role === "admin"
+            }
           />
-          {pendingSave && !busy && (
+          {!!pendingSave && !busy && (
             <div className="form-error mb-5" role="status">
               {pendingSave.userId &&
               actor?.userId &&
               (pendingSave.userId !== actor.userId ||
-                (pendingSave.workspaceId ?? "") !== (actor.workspaceId ?? "")) ? (
+                (pendingSave.workspaceId ?? "") !==
+                  (actor.workspaceId ?? "")) ? (
                 t(
                   "An unsaved entry from another sign-in or site is kept on this device. Only that person can resubmit it.",
-                  "Entri belum disimpan daripada log masuk atau tapak lain disimpan pada peranti ini. Hanya orang itu boleh menghantarnya semula.",
+                  "Entri belum disimpan daripada log masuk atau tapak lain disimpan pada peranti ini. Hanya orang itu boleh menghantarnya semula."
                 )
               ) : (
                 <>
-                  {t("Unsaved entry kept on this device", "Entri belum disimpan pada peranti ini")}
+                  {t(
+                    "Unsaved entry kept on this device",
+                    "Entri belum disimpan pada peranti ini"
+                  )}
                   {": "}
                   {pendingSave.type} ·{" "}
                   {new Date(pendingSave.savedAt).toLocaleString(
                     lang === "ms" ? "ms-MY" : "en-MY",
-                    { timeZone: "Asia/Kuala_Lumpur" },
+                    { timeZone: "Asia/Kuala_Lumpur" }
                   )}{" "}
                   <Button
                     variant="ghost"
@@ -3565,7 +3690,9 @@ export function DraftApp() {
                       try {
                         localStorage.removeItem(PENDING_KEY);
                       } catch {
-                        /* ignore */
+                        /*
+                        ignore
+                        */
                       }
                       setPendingSave(null);
                     }}
@@ -3576,11 +3703,12 @@ export function DraftApp() {
               )}
             </div>
           )}
-          {notice && (
+          {!!notice && (
             <div className="save-notice" role="status">
               <Check size={16} />
               {notice}
               <button
+                type="button"
                 onClick={() => setNotice("")}
                 aria-label={t("Dismiss", "Tutup")}
               >
@@ -3594,7 +3722,7 @@ export function DraftApp() {
             <span>
               {t(
                 "UI draft · all dates in MYT",
-                "Draf UI · semua tarikh dalam MYT",
+                "Draf UI · semua tarikh dalam MYT"
               )}{" "}
               · r{revision}
             </span>
@@ -3618,8 +3746,12 @@ export function DraftApp() {
         onClose={() => setForm(null)}
         onSubmit={async (type, values) => {
           const input = await withNewPeople(values);
-          if (!input) return null;
-          if (type !== "return-pick") return command(type, input);
+          if (!input) {
+            return null;
+          }
+          if (type !== "return-pick") {
+            return command(type, input);
+          }
           returnDetails(String(input.batchId ?? ""));
           return null;
         }}
@@ -3631,13 +3763,13 @@ export function DraftApp() {
             <AlertDialogTitle>
               {t(
                 "Reset the shared workspace?",
-                "Tetapkan semula ruang bersama?",
+                "Tetapkan semula ruang bersama?"
               )}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {t(
                 "This removes every test entry and feedback note for all teammates, then restores the original fictional examples. This cannot be undone.",
-                "Ini memadam setiap entri ujian dan maklum balas semua ahli pasukan, kemudian memulihkan contoh asal. Tindakan ini tidak boleh dibatalkan.",
+                "Ini memadam setiap entri ujian dan maklum balas semua ahli pasukan, kemudian memulihkan contoh asal. Tindakan ini tidak boleh dibatalkan."
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -3662,10 +3794,12 @@ export function DraftApp() {
       <Sheet
         open={!!trace}
         onOpenChange={(open) => {
-          if (!open) setTrace(null);
+          if (!open) {
+            setTrace(null);
+          }
         }}
       >
-        <SheetContent className="trace-sheet w-full sm:max-w-xl overflow-y-auto">
+        <SheetContent className="trace-sheet w-full overflow-y-auto sm:max-w-xl">
           <SheetHeader>
             <div className="eyebrow">{t("RECORD DETAIL", "BUTIRAN REKOD")}</div>
             <SheetTitle className="mono mt-2">
@@ -3674,12 +3808,12 @@ export function DraftApp() {
             <SheetDescription>
               {t(
                 "Recorded history and linked responsibilities.",
-                "Sejarah direkodkan dan tanggungjawab berkaitan.",
+                "Sejarah direkodkan dan tanggungjawab berkaitan."
               )}
             </SheetDescription>
           </SheetHeader>
-          <div className="px-6 pb-8 space-y-6">
-            {selectedOrder && state && (
+          <div className="space-y-6 px-6 pb-8">
+            {!!selectedOrder && !!state && (
               <>
                 <OrderProducts order={selectedOrder} />
                 <Status order={selectedOrder} lang={lang} />
@@ -3741,11 +3875,11 @@ export function DraftApp() {
                       value={
                         packEntrySource(selectedOrder) === "unknown"
                           ? t("Not recorded", "Tidak direkod")
-                          : (packEntrySource(selectedOrder) === "packer"
-                              ? t("Packer with PIN", "Pembungkus dengan PIN")
-                              : t("Supervisor", "Penyelia")) +
-                            " · " +
-                            recorderLabel(selectedOrder.packRecordedBy)
+                          : `${
+                              packEntrySource(selectedOrder) === "packer"
+                                ? t("Packer with PIN", "Pembungkus dengan PIN")
+                                : t("Supervisor", "Penyelia")
+                            } · ${recorderLabel(selectedOrder.packRecordedBy)}`
                       }
                     />
                   )}
@@ -3763,13 +3897,13 @@ export function DraftApp() {
                 {selectedOrder.actual !== null &&
                   orderLines(selectedOrder).some(
                     (l) =>
-                      orderIssued(state, selectedOrder, l.product) !== l.actual,
+                      orderIssued(state, selectedOrder, l.product) !== l.actual
                   ) && (
                     <div className="inline-note">
                       <AlertTriangle size={16} />
                       {t(
                         "Issued units and the declared parcel count differ. Review the allocations.",
-                        "Unit dikeluarkan dan kiraan bungkusan berbeza. Semak peruntukan.",
+                        "Unit dikeluarkan dan kiraan bungkusan berbeza. Semak peruntukan."
                       )}
                     </div>
                   )}
@@ -3782,6 +3916,7 @@ export function DraftApp() {
                     .filter((i) => i.orderId === selectedOrder.id)
                     .map((i) => (
                       <button
+                        type="button"
                         key={i.id}
                         className="linked-record"
                         onClick={() => setTrace(i.cartonId)}
@@ -3793,8 +3928,8 @@ export function DraftApp() {
                             {i.qty}{" "}
                             {units(
                               lang,
-                              state.cartons.find((c) => c.id === i.cartonId)?.unit ??
-                                "bottle",
+                              state.cartons.find((c) => c.id === i.cartonId)
+                                ?.unit ?? "bottle"
                             )}{" "}
                             · {i.pic}
                           </small>
@@ -3803,19 +3938,19 @@ export function DraftApp() {
                       </button>
                     ))
                 ) : (
-                  <p className="text-sm text-muted-foreground">
+                  <p className="text-muted-foreground text-sm">
                     {t(
                       "No carton allocation recorded yet.",
-                      "Belum ada peruntukan karton direkodkan.",
+                      "Belum ada peruntukan karton direkodkan."
                     )}
                   </p>
                 )}
-                {selectedOrder.note && (
+                {!!selectedOrder.note && (
                   <p className="detail-note">{selectedOrder.note}</p>
                 )}
               </>
             )}
-            {selectedCarton && state && (
+            {!!selectedCarton && !!state && (
               <>
                 <ProductName id={selectedCarton.product} />
                 <div className="detail-grid">
@@ -3825,11 +3960,10 @@ export function DraftApp() {
                   />
                   <Detail
                     label={t("Available", "Tersedia")}
-                    value={
-                      available(state, selectedCarton) +
-                      " " +
-                      units(lang, selectedCarton.unit)
-                    }
+                    value={`${available(state, selectedCarton)} ${units(
+                      lang,
+                      selectedCarton.unit
+                    )}`}
                   />
                   <Detail
                     label={t("Received by", "Diterima oleh")}
@@ -3843,7 +3977,7 @@ export function DraftApp() {
                   />
                 </div>
                 {!!state.returns?.some(
-                  (r) => r.cartonId === selectedCarton.id,
+                  (r) => r.cartonId === selectedCarton.id
                 ) && (
                   <>
                     <h3 className="section-label">
@@ -3859,7 +3993,7 @@ export function DraftApp() {
                             {r.reason}
                             <small>
                               {[
-                                r.awb ? "AWB " + r.awb : null,
+                                r.awb ? `AWB ${r.awb}` : null,
                                 r.pic,
                                 new Date(r.at).toLocaleString("en-MY", {
                                   timeZone: "Asia/Kuala_Lumpur",
@@ -3875,23 +4009,24 @@ export function DraftApp() {
                 )}
               </>
             )}
-            {linkedBatch && (
+            {!!linkedBatch && (
               <>
                 <h3 className="section-label">
                   {linkedBatch.code} ·{" "}
                   {t("PROCESS RESPONSIBILITY", "TANGGUNGJAWAB PROSES")}
                   {!!linkedBatch.revisions?.length && (
                     <span className="status-pill tone-warning ml-2">
-                      {t("Revised after transfer", "Disemak selepas pemindahan")}
+                      {t(
+                        "Revised after transfer",
+                        "Disemak selepas pemindahan"
+                      )}
                     </span>
                   )}
                 </h3>
                 <div className="trace-processes">
                   {linkedBatch.steps.map((st, i) => (
                     <div key={i}>
-                      <span
-                        className={"step-number " + (st.done ? "done" : "")}
-                      >
+                      <span className={`step-number ${st.done ? "done" : ""}`}>
                         {st.done ? <Check size={13} /> : i + 1}
                       </span>
                       <div>
@@ -3904,20 +4039,20 @@ export function DraftApp() {
                             lang={lang}
                             caption={t(
                               "Recorded performer",
-                              "Pelaksana direkodkan",
+                              "Pelaksana direkodkan"
                             )}
                           />
                           {!isSachet(linkedBatch.product) &&
                             st.qty !== null && (
                               <>
                                 {isQcStep(linkedBatch, i)
-                                  ? t("QC count", "Kiraan QC") + ": "
+                                  ? `${t("QC count", "Kiraan QC")}: `
                                   : ""}
                                 {st.qty} {units(lang, batchUnit(linkedBatch))}
                               </>
                             )}
                         </p>
-                        {st.machineName && <small>{st.machineName}</small>}
+                        {!!st.machineName && <small>{st.machineName}</small>}
                         <ProcessPicHistory step={st} lang={lang} />
                         {!isSachet(linkedBatch.product) && (
                           <small>
@@ -3931,7 +4066,7 @@ export function DraftApp() {
                     </div>
                   ))}
                 </div>
-                {state && (
+                {!!state && (
                   <>
                     <h3 className="section-label">
                       {t("LINKED PARCELS", "BUNGKUSAN BERKAITAN")}
@@ -3944,12 +4079,13 @@ export function DraftApp() {
                             state.cartons.some(
                               (c) =>
                                 c.id === i.cartonId &&
-                                c.batchId === linkedBatch.id,
-                            ),
-                        ),
+                                c.batchId === linkedBatch.id
+                            )
+                        )
                       )
                       .map((o) => (
                         <button
+                          type="button"
                           key={o.id}
                           className="linked-record"
                           onClick={() => setTrace(o.id)}
@@ -3969,7 +4105,7 @@ export function DraftApp() {
             <TraceActivity
               local={events}
               entities={[...traceIds].filter((id): id is string => !!id)}
-              workspaceId={member ? actor?.workspaceId : undefined}
+              workspaceId={isMember ? actor?.workspaceId : undefined}
               revision={revision}
               lang={lang}
             />
@@ -3978,10 +4114,9 @@ export function DraftApp() {
       </Sheet>
     </div>
   );
-}
+};
 /**
- * Activity log of the traced records. On an operational site the audit entries live in
- * their own table, so the full history is fetched; the sandbox keeps them in its document.
+ * Activity log of the traced records. On an operational site the audit entries live in their own table, so the full history is fetched; the sandbox keeps them in its document.
  */
 function TraceActivity({
   local,
@@ -3990,37 +4125,44 @@ function TraceActivity({
   revision,
   lang,
 }: {
-  local: AuditEvent[];
-  entities: string[];
-  workspaceId?: string;
-  revision: number;
-  lang: Lang;
+  readonly local: AuditEvent[];
+  readonly entities: string[];
+  readonly workspaceId?: string;
+  readonly revision: number;
+  readonly lang: Lang;
 }) {
   const t = (en: string, ms: string) => tr(lang, en, ms);
   const key = entities.join(",");
-  const [fetched, setFetched] = useState<{ key: string; events: AuditEvent[] } | null>(null);
+  const [fetched, setFetched] = useState<{
+    key: string;
+    events: AuditEvent[];
+  } | null>(null);
   useEffect(() => {
-    if (!workspaceId || !key) return;
+    if (!workspaceId || !key) {
+      return;
+    }
     const controller = new AbortController();
     fetch(
-      "/api/draft?workspace=" +
-        encodeURIComponent(workspaceId) +
-        "&events=" +
-        encodeURIComponent(key),
-      { cache: "no-store", signal: controller.signal },
+      `/api/draft?workspace=${encodeURIComponent(
+        workspaceId
+      )}&events=${encodeURIComponent(key)}`,
+      { cache: "no-store", signal: controller.signal }
     )
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.events) setFetched({ key, events: data.events });
+        if (data?.events) {
+          setFetched({ key, events: data.events });
+        }
       })
       .catch(() => {
-        /* The recent entries below stay shown. */
+        /*
+        The recent entries below stay shown.
+        */
       });
     return () => controller.abort();
   }, [workspaceId, key, revision]);
   const events = fetched?.key === key ? fetched.events : local;
-  return (
-    events.length ? (
+  return events.length ? (
     <div className="activity-list compact">
       {events.map((e) => (
         <div key={e.id}>
@@ -4039,13 +4181,12 @@ function TraceActivity({
       ))}
     </div>
   ) : (
-    <p className="text-sm text-muted-foreground">
+    <p className="text-muted-foreground text-sm">
       {t(
         "This is an initial sample record. New actions will appear here.",
-        "Ini rekod contoh asal. Tindakan baharu akan muncul di sini.",
+        "Ini rekod contoh asal. Tindakan baharu akan muncul di sini."
       )}
     </p>
-  )
   );
 }
 function SearchBox({
@@ -4053,9 +4194,9 @@ function SearchBox({
   setQuery,
   placeholder,
 }: {
-  query: string;
-  setQuery: (value: string) => void;
-  placeholder: string;
+  readonly query: string;
+  readonly setQuery: (value: string) => void;
+  readonly placeholder: string;
 }) {
   return (
     <div className="search-box">
@@ -4069,7 +4210,13 @@ function SearchBox({
     </div>
   );
 }
-function Detail({ label, value }: { label: string; value: ReactNode }) {
+function Detail({
+  label,
+  value,
+}: {
+  readonly label: string;
+  readonly value: ReactNode;
+}) {
   return (
     <div>
       <small>{label}</small>

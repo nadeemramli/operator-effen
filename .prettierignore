@@ -1,0 +1,5 @@
+# pnpm writes this file; formatting it makes every install a diff.
+pnpm-lock.yaml
+
+# Copied in from packages by scripts/prepare-pdf-assets.mjs.
+apps/web/public/vendor/

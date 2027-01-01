@@ -12,96 +12,100 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { FormError } from "./form-error";
+import { roleLabel, roles, tr } from "@/lib/draft";
 import { PersonBadge } from "./person-profile";
-import {
-  roleLabel,
-  roles,
-  tr,
-  type Draft,
-  type Lang,
-  type TeamRole,
-} from "@/lib/draft";
+import { FormError } from "./form-error";
+import type { Draft, Lang, TeamRole } from "@/lib/draft";
 
 /**
  * A team's preset PIC names (production, stock-in or stock-out). The supervisor adds each
  * teammate once; every person field at the site then offers the name. Records keep the
  * name itself, so renaming or deactivating a profile never rewrites history.
  */
-export function TeamProfiles({
+export const TeamProfiles = ({
   state,
   lang,
   busy,
   team,
   command,
 }: {
-  state: Draft;
-  lang: Lang;
-  busy: boolean;
-  team: TeamRole;
-  command: (
+  readonly state: Draft;
+  readonly lang: Lang;
+  readonly busy: boolean;
+  readonly team: TeamRole;
+  readonly command: (
     type: string,
-    input: Record<string, unknown>,
+    input: Record<string, unknown>
   ) => Promise<Draft | null>;
-}) {
+}) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
-  const [open, setOpen] = useState(false),
-    [name, setName] = useState(""),
-    [renaming, setRenaming] = useState(""),
-    [newName, setNewName] = useState(""),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState(""),
-    [working, setWorking] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [renaming, setRenaming] = useState("");
+  const [newName, setNewName] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [working, setWorking] = useState(false);
   const teamName =
     roles.find((r) => r.id === team)?.[lang === "ms" ? "ms" : "en"] ??
     roleLabel(team);
   const profiles = (state.staffProfiles ?? []).filter((p) => p.role === team);
   const disabled = busy || working;
-  async function run(
+  const run = async (
     type: string,
     input: Record<string, unknown>,
-    done: string,
-  ) {
+    done: string
+  ) => {
     setWorking(true);
     setError("");
     setNotice("");
     try {
       const saved = await command(type, input);
-      if (saved) setNotice(done);
+      if (saved) {
+        setNotice(done);
+      }
       return !!saved;
     } finally {
       setWorking(false);
     }
-  }
-  async function add() {
+  };
+  const add = async () => {
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      return;
+    }
     const ok = await run(
       "staff-profile-create",
       { profileId: crypto.randomUUID(), name: trimmed, role: team },
       t(
         `${trimmed} added to the ${teamName} list.`,
-        `${trimmed} ditambah ke senarai ${teamName}.`,
-      ),
+        `${trimmed} ditambah ke senarai ${teamName}.`
+      )
     );
-    if (ok) setName("");
-  }
-  async function rename() {
+    if (ok) {
+      setName("");
+    }
+  };
+  const rename = async () => {
     const trimmed = newName.trim();
-    if (!trimmed || !renaming) return;
+    if (!trimmed || !renaming) {
+      return;
+    }
     const ok = await run(
       "staff-profile-update",
       { id: renaming, name: trimmed },
       t(
         "Renamed. Earlier records keep the name they were saved with.",
-        "Dinamakan semula. Rekod terdahulu mengekalkan nama asal.",
-      ),
+        "Dinamakan semula. Rekod terdahulu mengekalkan nama asal."
+      )
     );
-    if (ok) {
-      setRenaming("");
-      setNewName("");
+    if (!ok) {
+      return;
     }
-  }
+
+    setRenaming("");
+    setNewName("");
+  };
   const label = t(`${teamName} team`, `Pasukan ${teamName}`);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -122,13 +126,13 @@ export function TeamProfiles({
           <SheetDescription className="text-xs">
             {t(
               "The people offered wherever this team records who did the work (PIC). Add a teammate once; the name is then a preset for everyone at the site. Deactivate someone who has left: their recorded work stays.",
-              "Nama yang ditawarkan apabila pasukan ini merekod siapa yang melakukan kerja (PIC). Tambah rakan sepasukan sekali; nama itu menjadi pilihan tetap untuk semua di tapak. Nyahaktifkan orang yang telah pergi: kerja yang direkodkan kekal.",
+              "Nama yang ditawarkan apabila pasukan ini merekod siapa yang melakukan kerja (PIC). Tambah rakan sepasukan sekali; nama itu menjadi pilihan tetap untuk semua di tapak. Nyahaktifkan orang yang telah pergi: kerja yang direkodkan kekal."
             )}
           </SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-[23px] py-5 space-y-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-[23px] py-5">
           <form
-            className="grid gap-3 sm:grid-cols-[1fr_auto] items-end"
+            className="grid items-end gap-3 sm:grid-cols-[1fr_auto]"
             onSubmit={(e) => {
               e.preventDefault();
               void add();
@@ -143,7 +147,7 @@ export function TeamProfiles({
                 autoComplete="off"
                 placeholder={t(
                   "Full name or name and initial",
-                  "Nama penuh atau nama dan inisial",
+                  "Nama penuh atau nama dan inisial"
                 )}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -157,7 +161,7 @@ export function TeamProfiles({
             </Button>
           </form>
           <FormError message={error} />
-          {notice && <p className="text-sm text-success">{notice}</p>}
+          {!!notice && <p className="text-success text-sm">{notice}</p>}
           {profiles.length ? (
             <div className="table-scroll">
               <table>
@@ -170,19 +174,19 @@ export function TeamProfiles({
                 </thead>
                 <tbody>
                   {profiles.map((p) => {
-                    const active = p.active !== false;
+                    const isActive = p.active !== false;
                     return (
                       <tr key={p.id}>
                         <td>
                           <PersonBadge name={p.name} lang={lang} compact />
                         </td>
                         <td>
-                          {active
+                          {isActive
                             ? t("Active", "Aktif")
                             : t("Inactive", "Tidak aktif")}
                         </td>
-                        <td className="flex flex-wrap gap-2 justify-end">
-                          {active && (
+                        <td className="flex flex-wrap justify-end gap-2">
+                          {isActive ? (
                             <Button
                               variant="outline"
                               size="sm"
@@ -194,7 +198,7 @@ export function TeamProfiles({
                             >
                               {t("Rename", "Namakan semula")}
                             </Button>
-                          )}
+                          ) : null}
                           <Button
                             variant="outline"
                             size="sm"
@@ -202,20 +206,20 @@ export function TeamProfiles({
                             onClick={() =>
                               void run(
                                 "staff-profile-update",
-                                { id: p.id, active: !active },
-                                active
+                                { id: p.id, active: !isActive },
+                                isActive
                                   ? t(
                                       `${p.name} is no longer offered as a PIC.`,
-                                      `${p.name} tidak lagi ditawarkan sebagai PIC.`,
+                                      `${p.name} tidak lagi ditawarkan sebagai PIC.`
                                     )
                                   : t(
                                       `${p.name} is offered as a PIC again.`,
-                                      `${p.name} ditawarkan sebagai PIC semula.`,
-                                    ),
+                                      `${p.name} ditawarkan sebagai PIC semula.`
+                                    )
                               )
                             }
                           >
-                            {active
+                            {isActive
                               ? t("Deactivate", "Nyahaktif")
                               : t("Reactivate", "Aktifkan semula")}
                           </Button>
@@ -227,16 +231,16 @@ export function TeamProfiles({
               </table>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-muted-foreground text-sm">
               {t(
                 "Nobody yet. Add the teammates who do this team's work; records can also add a name on the spot.",
-                "Belum ada. Tambah rakan sepasukan yang melakukan kerja pasukan ini; rekod juga boleh menambah nama serta-merta.",
+                "Belum ada. Tambah rakan sepasukan yang melakukan kerja pasukan ini; rekod juga boleh menambah nama serta-merta."
               )}
             </p>
           )}
-          {renaming && (
+          {!!renaming && (
             <form
-              className="grid gap-3 sm:grid-cols-[1fr_auto_auto] items-end"
+              className="grid items-end gap-3 sm:grid-cols-[1fr_auto_auto]"
               onSubmit={(e) => {
                 e.preventDefault();
                 void rename();
@@ -273,4 +277,4 @@ export function TeamProfiles({
       </SheetContent>
     </Sheet>
   );
-}
+};

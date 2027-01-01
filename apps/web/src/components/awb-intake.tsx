@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
@@ -10,20 +10,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { Button } from "./ui/button";
-import { Input } from "./ui/input";
-import { FormError, Panel, units } from "./draft-primitives";
-import { SkuAliasPanel } from "./sku-aliases";
-import {
-  orderHasActivity,
-  products,
-  today,
-  tr,
-  type Draft,
-  type Lang,
-  type Order,
-  type Role,
-} from "@/lib/draft";
+import { errorMessage } from "@/lib/error-message";
+import { hex } from "@/lib/hex";
 import {
   channels,
   couriers,
@@ -37,30 +25,43 @@ import {
   rowProblems,
   rowStatus,
   skuAliasProblem,
-  type AwbImport,
-  type ImportLine,
-  type ImportRow,
-  type ParsedPage,
-  type ImportFile,
+} from "@/lib/awb-import";
+import { orderHasActivity, products, today, tr } from "@/lib/draft";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { FormError, Panel, units } from "./draft-primitives";
+import { SkuAliasPanel } from "./sku-aliases";
+import type { ReactNode } from "react";
+import type { Draft, Lang, Order, Role } from "@/lib/draft";
+import type {
+  AwbImport,
+  ImportLine,
+  ImportRow,
+  ParsedPage,
+  ImportFile,
 } from "@/lib/awb-import";
 
-type Props = {
-  /** Operational site for uploads; absent in the fictional sandbox. */
-  workspaceId?: string;
-  state: Draft;
-  lang: Lang;
-  role: Role;
-  busy: boolean;
-  onCommand: (
+interface Props {
+  /**
+   * Operational site for uploads; absent in the fictional sandbox.
+   */
+  readonly workspaceId?: string;
+  readonly state: Draft;
+  readonly lang: Lang;
+  readonly role: Role;
+  readonly busy: boolean;
+  readonly onCommand: (
     type: string,
     input: Record<string, unknown>,
-    options?: { onError?: (message: string) => void },
+    options?: { onError?: (message: string) => void }
   ) => Promise<Draft | null>;
-  /** Display only: whether the signed-in role may map package SKUs (orders.import). */
-  canMapSkus?: boolean;
-  children: ReactNode;
-};
-export function AwbIntake({
+  /**
+   * Display only: whether the signed-in role may map package SKUs (orders.import).
+   */
+  readonly canMapSkus?: boolean;
+  readonly children: ReactNode;
+}
+export const AwbIntake = ({
   workspaceId,
   state,
   lang,
@@ -69,34 +70,35 @@ export function AwbIntake({
   onCommand,
   canMapSkus = false,
   children,
-}: Props) {
+}: Props) => {
   const t = (en: string, ms: string) => tr(lang, en, ms);
-  const [screen, setScreen] = useState("register"),
-    [working, setWorking] = useState<AwbImport | null>(null),
-    [selected, setSelected] = useState("");
-  const [files, setFiles] = useState<File[]>([]),
-    [store, setStore] = useState(""),
-    [channel, setChannel] = useState("Luxana"),
-    [date, setDate] = useState(today);
-  const [processing, setProcessing] = useState(false),
-    [progress, setProgress] = useState(""),
-    [error, setError] = useState(""),
-    [dirty, setDirty] = useState(false),
-    [forceOcr, setForceOcr] = useState(false),
-    [receiveError, setReceiveError] = useState(""),
-    [deleting, setDeleting] = useState(false),
-    [deleteError, setDeleteError] = useState(""),
-    [skuMessage, setSkuMessage] = useState<{
-      key: string;
-      text: string;
-      error?: boolean;
-    } | null>(null),
-    // Optional display names typed beside "Remember this SKU", by label line.
-    [skuNames, setSkuNames] = useState<Record<string, string>>({});
-  const [filter, setFilter] = useState("all"),
-    [preview, setPreview] = useState<{ file: ImportFile; page: number } | null>(
-      null,
-    );
+  const [screen, setScreen] = useState("register");
+  const [working, setWorking] = useState<AwbImport | null>(null);
+  const [selected, setSelected] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [store, setStore] = useState("");
+  const [channel, setChannel] = useState("Luxana");
+  const [date, setDate] = useState(today);
+  const [processing, setProcessing] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [forceOcr, setForceOcr] = useState(false);
+  const [receiveError, setReceiveError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [skuMessage, setSkuMessage] = useState<{
+    key: string;
+    text: string;
+    error?: boolean;
+  } | null>(null);
+  // Optional display names typed beside "Remember this SKU", by label line.
+  const [skuNames, setSkuNames] = useState<Record<string, string>>({});
+  const [filter, setFilter] = useState("all");
+  const [preview, setPreview] = useState<{
+    file: ImportFile;
+    page: number;
+  } | null>(null);
   const abort = useRef<AbortController | null>(null);
   const batch = working;
   const row = batch?.rows.find((r) => r.id === selected);
@@ -105,7 +107,9 @@ export function AwbIntake({
     [];
   const canEdit = role === "admin" && !batch?.confirmedAt && !busy;
   useEffect(() => {
-    if (!processing && !dirty) return;
+    if (!processing && !dirty) {
+      return;
+    }
     const prevent = (e: BeforeUnloadEvent) => {
       e.preventDefault();
     };
@@ -113,15 +117,15 @@ export function AwbIntake({
     return () => window.removeEventListener("beforeunload", prevent);
   }, [processing, dirty]);
   useEffect(() => () => abort.current?.abort(), []);
-  async function open(b: AwbImport) {
+  const open = async (b: AwbImport) => {
     // A list entry without its label rows: fetch the whole upload first.
     if (b.rowCount !== undefined) {
       setError("");
       const res = await fetch(
-        "/api/draft?import=" +
-          encodeURIComponent(b.id) +
-          (workspaceId ? "&workspace=" + encodeURIComponent(workspaceId) : ""),
-        { cache: "no-store" },
+        `/api/draft?import=${encodeURIComponent(
+          b.id
+        )}${workspaceId ? `&workspace=${encodeURIComponent(workspaceId)}` : ""}`,
+        { cache: "no-store" }
       ).catch(() => null);
       const data = await res?.json().catch(() => ({}));
       if (!res?.ok || !data?.import) {
@@ -129,8 +133,8 @@ export function AwbIntake({
           data?.error ??
             t(
               "Unable to open this upload. Check the connection and try again.",
-              "Tidak dapat membuka muat naik ini. Semak sambungan dan cuba lagi.",
-            ),
+              "Tidak dapat membuka muat naik ini. Semak sambungan dan cuba lagi."
+            )
         );
         return;
       }
@@ -144,99 +148,104 @@ export function AwbIntake({
     setPreview(null);
     setDeleting(false);
     setDeleteError("");
-  }
+  };
   // AWBs this upload released, and those that can no longer be removed.
   const releasedOrders = batch
     ? state.orders.filter((o) => o.importId === batch.id)
     : [];
-  const lockedOrders = releasedOrders.filter((o) =>
-    orderHasActivity(state, o),
-  );
-  async function upload() {
+  const lockedOrders = releasedOrders.filter((o) => orderHasActivity(state, o));
+  const upload = async () => {
     setError("");
     if (!files.length || files.length > 10 || !date) {
       setError(
         t(
           "Choose up to 10 PDFs and a work date.",
-          "Pilih sehingga 10 PDF dan tarikh kerja.",
-        ),
+          "Pilih sehingga 10 PDF dan tarikh kerja."
+        )
       );
       return;
     }
     if (
       files.some(
         (f) =>
-          f.size > 20 * 1024 * 1024 || !f.name.toLowerCase().endsWith(".pdf"),
+          f.size > 20 * 1024 * 1024 || !f.name.toLowerCase().endsWith(".pdf")
       ) ||
       files.reduce((n, f) => n + f.size, 0) > 50 * 1024 * 1024
     ) {
       setError(
         t(
           "PDFs only: 20 MB per file, 50 MB per batch.",
-          "PDF sahaja: 20 MB setiap fail, 50 MB setiap kelompok.",
-        ),
+          "PDF sahaja: 20 MB setiap fail, 50 MB setiap kelompok."
+        )
       );
       return;
     }
     setProcessing(true);
     abort.current = new AbortController();
-    const sourceFiles: ImportFile[] = [],
-      pages: ParsedPage[] = [];
+    const sourceFiles: ImportFile[] = [];
+    const pages: ParsedPage[] = [];
     try {
       const { readAwbPdf } = await import("@/lib/read-awb-pdf");
       for (const file of files) {
         const bytes = await file.arrayBuffer();
-        if (!new TextDecoder().decode(bytes.slice(0, 5)).startsWith("%PDF-"))
+        if (!new TextDecoder().decode(bytes.slice(0, 5)).startsWith("%PDF-")) {
           throw new Error(
-            t("This file is not a PDF: ", "Fail ini bukan PDF: ") + file.name,
+            t("This file is not a PDF: ", "Fail ini bukan PDF: ") + file.name
           );
-        const hash = Array.from(
-          new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
-        )
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("");
-        if (sourceFiles.some((f) => f.id === hash)) continue;
+        }
+        const hash = hex(await crypto.subtle.digest("SHA-256", bytes));
+        if (sourceFiles.some((f) => f.id === hash)) {
+          continue;
+        }
         const read = await readAwbPdf(
           file,
           hash,
           (page, total, ocr) =>
             setProgress(
-              `${file.name} · ${page}/${total} · ${ocr ? "OCR" : t("Reading", "Membaca")}`,
+              `${file.name} · ${page}/${total} · ${ocr ? "OCR" : t("Reading", "Membaca")}`
             ),
           abort.current.signal,
           forceOcr,
-          pages.length,
+          pages.length
         );
-        if (pages.length + read.pages.length > pageLimit)
+        if (pages.length + read.pages.length > pageLimit) {
           throw new Error(
             t(
               `Use up to ${pageLimit} PDF pages per upload.`,
-              `Gunakan sehingga ${pageLimit} halaman setiap muat naik.`,
-            ),
+              `Gunakan sehingga ${pageLimit} halaman setiap muat naik.`
+            )
           );
+        }
         const res = await fetch("/api/awb-files", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ hash, size: file.size, workspace: workspaceId }),
+          body: JSON.stringify({
+            hash,
+            size: file.size,
+            workspace: workspaceId,
+          }),
           signal: abort.current.signal,
         });
         const signed = await res.json();
-        if (!res.ok) throw new Error(signed.error);
+        if (!res.ok) {
+          throw new Error(signed.error);
+        }
         if (!signed.exists) {
-          setProgress(file.name + " · " + t("Saving PDF", "Menyimpan PDF"));
+          setProgress(`${file.name} · ${t("Saving PDF", "Menyimpan PDF")}`);
           const sent = await fetch(signed.url, {
             method: "PUT",
             headers: { "Content-Type": "application/pdf" },
             body: file,
             signal: abort.current.signal,
           });
-          if (!sent.ok)
+          if (!sent.ok) {
             throw new Error(
               t(
                 "PDF upload failed. You can retry safely.",
-                "Muat naik gagal. Anda boleh cuba semula.",
-              ),
+                "Muat naik gagal. Anda boleh cuba semula."
+              )
             );
+          }
         }
         sourceFiles.push({
           id: hash,
@@ -253,7 +262,7 @@ export function AwbIntake({
         pages,
         channel,
         store.trim(),
-        state.skuAliases,
+        state.skuAliases
       );
       const b: AwbImport = {
         id: crypto.randomUUID(),
@@ -269,47 +278,57 @@ export function AwbIntake({
         createdAt: "",
         updatedAt: "",
       };
-      if (b.rows.length > importLimit)
+      if (b.rows.length > importLimit) {
         throw new Error(
           t(
             `This upload has ${b.rows.length} labels. Use up to ${importLimit} per upload: split the labels into two uploads.`,
-            `Muat naik ini ada ${b.rows.length} label. Gunakan sehingga ${importLimit} setiap muat naik: pecahkan label kepada dua muat naik.`,
-          ),
+            `Muat naik ini ada ${b.rows.length} label. Gunakan sehingga ${importLimit} setiap muat naik: pecahkan label kepada dua muat naik.`
+          )
         );
+      }
       setWorking(b);
       setScreen("review");
       setSelected(b.rows[0]?.id ?? "");
       setDirty(true);
-      const saved = await onCommand("import-save", { batch: b }, { onError: setError });
-      if (saved) void open(saved.awbImports!.find((x) => x.id === b.id)!);
-    } catch (e) {
+      const saved = await onCommand(
+        "import-save",
+        { batch: b },
+        { onError: setError }
+      );
+      if (saved) {
+        void open(saved.awbImports!.find((x) => x.id === b.id)!);
+      }
+    } catch (error_) {
+      const stopped = t(
+        "Stopped. Upload again to retry; existing PDFs are reused.",
+        "Dihentikan. Muat naik semula untuk mencuba; PDF sedia ada digunakan semula."
+      );
       setError(
-        e instanceof Error && e.name !== "AbortError"
-          ? e.message
-          : t(
-              "Stopped. Upload again to retry; existing PDFs are reused.",
-              "Dihentikan. Muat naik semula untuk mencuba; PDF sedia ada digunakan semula.",
-            ),
+        error_ instanceof DOMException && error_.name === "AbortError"
+          ? stopped
+          : errorMessage(error_, stopped)
       );
     } finally {
       setProcessing(false);
       setProgress("");
     }
-  }
-  function change(patch: Partial<ImportRow>) {
-    if (!batch || !row) return;
+  };
+  const change = (patch: Partial<ImportRow>) => {
+    if (!batch || !row) {
+      return;
+    }
     setWorking({
       ...batch,
       rows: batch.rows.map((r) => (r.id === row.id ? { ...r, ...patch } : r)),
     });
     setDirty(true);
-  }
+  };
   /**
    * Adds an unknown SKU to the package SKU catalogue (product, units and an optional
    * display name), then resolves every line of this upload with that SKU, so the admin
    * types it once and later imports recognise it.
    */
-  async function rememberSku(line: ImportLine, key: string) {
+  const rememberSku = async (line: ImportLine, key: string) => {
     setSkuMessage(null);
     const saved = await onCommand(
       "sku-alias-save",
@@ -319,28 +338,32 @@ export function AwbIntake({
         units: line.units,
         name: skuNames[key] ?? "",
       },
-      { onError: (text) => setSkuMessage({ key, text, error: true }) },
+      { onError: (text) => setSkuMessage({ key, text, error: true }) }
     );
     const def = saved && defaultFor(line.sku, saved.skuAliases);
-    if (!def) return;
+    if (!def) {
+      return;
+    }
     setWorking((current) =>
       current
         ? {
             ...current,
             rows: current.rows.map((r) => {
-              let changed = false,
-                contents = false;
+              let isChanged = false;
+              let isContents = false;
               const lines = r.lines.map((l) => {
                 if (
                   l.sku.trim().toLowerCase() !== def.sku ||
                   (l.canonical === def.canonical &&
                     l.product === def.product &&
                     l.units === def.units)
-                )
+                ) {
                   return l;
-                changed = true;
-                if (l.product !== def.product || l.units !== def.units)
-                  contents = true;
+                }
+                isChanged = true;
+                if (l.product !== def.product || l.units !== def.units) {
+                  isContents = true;
+                }
                 return {
                   ...l,
                   product: def.product,
@@ -349,12 +372,12 @@ export function AwbIntake({
                   canonical: def.canonical,
                 };
               });
-              return changed
-                ? { ...r, lines, ...(contents ? { reviewed: false } : {}) }
+              return isChanged
+                ? { ...r, lines, reviewed: isContents ? false : r.reviewed }
                 : r;
             }),
           }
-        : current,
+        : current
     );
     setDirty(true);
     setSkuNames((names) => {
@@ -366,29 +389,39 @@ export function AwbIntake({
       key,
       text: t(
         `${def.sku} remembered. Labels with it in this upload are filled in, and later imports recognise it. Save the review to keep this upload's changes.`,
-        `${def.sku} diingat. Label dengannya dalam muat naik ini telah diisi, dan import selepas ini mengenalinya. Simpan semakan untuk menyimpan perubahan muat naik ini.`,
+        `${def.sku} diingat. Label dengannya dalam muat naik ini telah diisi, dan import selepas ini mengenalinya. Simpan semakan untuk menyimpan perubahan muat naik ini.`
       ),
     });
-  }
-  async function save(release = false) {
-    if (!batch) return;
+  };
+  const save = async (release = false) => {
+    if (!batch) {
+      return;
+    }
     setError("");
-    const saved = await onCommand("import-save", { batch }, { onError: setError });
-    if (!saved) return;
+    const saved = await onCommand(
+      "import-save",
+      { batch },
+      { onError: setError }
+    );
+    if (!saved) {
+      return;
+    }
     void open(saved.awbImports!.find((b) => b.id === batch.id)!);
     if (release) {
       const released = await onCommand(
         "import-release",
         { id: batch.id },
-        { onError: setError },
+        { onError: setError }
       );
-      if (released) void open(released.awbImports!.find((b) => b.id === batch.id)!);
+      if (released) {
+        void open(released.awbImports!.find((b) => b.id === batch.id)!);
+      }
     }
-  }
-  const ready = statuses.filter((x) => x.status === "ready").length,
-    attention = statuses.filter(
-      (x) => x.status === "review" || x.status === "conflict",
-    ).length;
+  };
+  const ready = statuses.filter((x) => x.status === "ready").length;
+  const attention = statuses.filter(
+    (x) => x.status === "review" || x.status === "conflict"
+  ).length;
   const statusText = (s: string) =>
     ({
       ready: t("Ready", "Sedia"),
@@ -409,7 +442,7 @@ export function AwbIntake({
             r.lines
               .filter((l) => l.product === p.id)
               .reduce((m, l) => m + Number(l.packages) * Number(l.units), 0),
-          0,
+          0
         ),
     }))
     .filter((x) => x.qty);
@@ -445,11 +478,11 @@ export function AwbIntake({
         <Panel
           title={t(
             "Bulk AWB input and review",
-            "Satu muat naik. Serahan yang jelas.",
+            "Satu muat naik. Serahan yang jelas."
           )}
           detail={t(
             "Upload available AWB PDFs, verify the extracted contents, and confirm orders into the daily register.",
-            "Hantar PDF melalui WhatsApp seperti biasa, kemudian muat naik fail yang sama di sini.",
+            "Hantar PDF melalui WhatsApp seperti biasa, kemudian muat naik fail yang sama di sini."
           )}
         >
           <div className="awb-upload-body">
@@ -470,7 +503,7 @@ export function AwbIntake({
               <label>
                 {t(
                   "Store / seller account (optional)",
-                  "Kedai / akaun penjual (pilihan)",
+                  "Kedai / akaun penjual (pilihan)"
                 )}
                 <Input
                   value={store}
@@ -478,7 +511,7 @@ export function AwbIntake({
                   onChange={(e) => setStore(e.target.value)}
                   placeholder={t(
                     "Only if the source has more than one shop",
-                    "Hanya jika sumber ada lebih daripada satu kedai",
+                    "Hanya jika sumber ada lebih daripada satu kedai"
                   )}
                   disabled={processing}
                 />
@@ -498,7 +531,9 @@ export function AwbIntake({
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
-                if (!processing) setFiles(Array.from(e.dataTransfer.files));
+                if (!processing) {
+                  setFiles([...e.dataTransfer.files]);
+                }
               }}
             >
               <Upload size={25} />
@@ -508,16 +543,16 @@ export function AwbIntake({
               <span>
                 {t(
                   `or choose files · up to 10 PDFs, 20 MB each, ${pageLimit} pages and ${importLimit} labels in total`,
-                  `atau pilih fail · sehingga 10 PDF, 20 MB setiap satu, ${pageLimit} halaman dan ${importLimit} label keseluruhan`,
+                  `atau pilih fail · sehingga 10 PDF, 20 MB setiap satu, ${pageLimit} halaman dan ${importLimit} label keseluruhan`
                 )}
               </span>
               <input
                 aria-label={t("Choose AWB PDFs", "Pilih PDF AWB")}
                 type="file"
-                accept="application/pdf,.pdf"
+                accept="application/pdf, .pdf"
                 multiple
                 disabled={processing}
-                onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+                onChange={(e) => setFiles([...(e.target.files ?? [])])}
               />
             </label>
             {files.length > 0 && (
@@ -540,13 +575,13 @@ export function AwbIntake({
               />
               {t(
                 "Force OCR on every page (slow; only if labels are still missed)",
-                "Paksa OCR pada semua halaman (perlahan; hanya jika label masih tertinggal)",
+                "Paksa OCR pada semua halaman (perlahan; hanya jika label masih tertinggal)"
               )}
             </label>
             <p className="field-hint">
               {t(
                 "Text is read first. Any page whose AWB is not in its text (an image label) is read by OCR automatically. Pages with no label (cover, title) are skipped. Keep this page open while processing.",
-                "Teks dibaca dahulu. Halaman yang AWB-nya tiada dalam teks (label imej) dibaca dengan OCR secara automatik. Halaman tanpa label (kulit, tajuk) dilangkau. Biarkan halaman ini terbuka semasa pemprosesan.",
+                "Teks dibaca dahulu. Halaman yang AWB-nya tiada dalam teks (label imej) dibaca dengan OCR secara automatik. Halaman tanpa label (kulit, tajuk) dilangkau. Biarkan halaman ini terbuka semasa pemprosesan."
               )}
             </p>
             <FormError message={error} />
@@ -583,7 +618,7 @@ export function AwbIntake({
           title={t("Import history", "Sejarah import")}
           detail={t(
             "Saved reviews and confirmed Admin handoffs.",
-            "Semakan disimpan dan serahan Admin disahkan.",
+            "Semakan disimpan dan serahan Admin disahkan."
           )}
         >
           <div className="awb-batch-list">
@@ -592,6 +627,7 @@ export function AwbIntake({
             )}
             {state.awbImports?.map((b) => (
               <button
+                type="button"
                 key={b.id}
                 className="awb-batch-link"
                 onClick={() => void open(b)}
@@ -618,10 +654,10 @@ export function AwbIntake({
           </div>
         </Panel>
       )}
-      {screen === "batches" && workspaceId && (
+      {screen === "batches" && !!workspaceId && (
         <ArchiveLookup workspaceId={workspaceId} lang={lang} />
       )}
-      {screen === "skus" && canMapSkus && (
+      {screen === "skus" && !!canMapSkus && (
         <SkuAliasPanel
           state={state}
           lang={lang}
@@ -629,7 +665,7 @@ export function AwbIntake({
           command={onCommand}
         />
       )}
-      {screen === "review" && batch && (
+      {screen === "review" && !!batch && (
         <>
           <div className="toolbar">
             <Button
@@ -642,7 +678,7 @@ export function AwbIntake({
             </Button>
             <span>{batch.name}</span>
             <div className="awb-actions">
-              {canEdit && (
+              {canEdit ? (
                 <>
                   <Button
                     variant="outline"
@@ -662,7 +698,7 @@ export function AwbIntake({
                     {t("Confirm orders", "Sahkan pesanan")} · {ready}
                   </Button>
                 </>
-              )}
+              ) : null}
               {role === "admin" && (
                 <Button
                   variant="ghost"
@@ -680,37 +716,39 @@ export function AwbIntake({
             </div>
           </div>
           <FormError message={error} />
-          {deleting && role === "admin" && (
+          {!!deleting && role === "admin" && (
             <form
               className="awb-receive"
               onSubmit={async (e) => {
                 e.preventDefault();
                 setDeleteError("");
                 const reason = String(
-                  new FormData(e.currentTarget).get("reason") ?? "",
+                  new FormData(e.currentTarget).get("reason") ?? ""
                 );
                 const saved = await onCommand(
                   "import-delete",
                   { id: batch.id, reason },
-                  { onError: setDeleteError },
+                  { onError: setDeleteError }
                 );
-                if (saved) {
-                  setDeleting(false);
-                  setWorking(null);
-                  setSelected("");
-                  setScreen("batches");
+                if (!saved) {
+                  return;
                 }
+
+                setDeleting(false);
+                setWorking(null);
+                setSelected("");
+                setScreen("batches");
               }}
             >
               <p className="field-hint">
                 {lockedOrders.length
                   ? t(
                       `${lockedOrders.length} of the ${releasedOrders.length} AWBs from this upload already have stock, packing or handover records, so the upload cannot be deleted. Remove the other AWBs one by one from the order list instead.`,
-                      `${lockedOrders.length} daripada ${releasedOrders.length} AWB dari muat naik ini sudah ada rekod stok, pembungkusan atau serahan, jadi muat naik ini tidak boleh dipadam. Buang AWB lain satu persatu dari senarai pesanan.`,
+                      `${lockedOrders.length} daripada ${releasedOrders.length} AWB dari muat naik ini sudah ada rekod stok, pembungkusan atau serahan, jadi muat naik ini tidak boleh dipadam. Buang AWB lain satu persatu dari senarai pesanan.`
                     )
                   : t(
                       `Deletes this upload (${batch.files.length} PDF, ${batch.rows.length} labels) and removes its ${releasedOrders.length} AWBs from the order list. The audit log keeps the list and your reason. The PDFs stay in storage.`,
-                      `Memadam muat naik ini (${batch.files.length} PDF, ${batch.rows.length} label) dan membuang ${releasedOrders.length} AWB daripadanya dari senarai pesanan. Log audit menyimpan senarai dan sebab anda. PDF kekal dalam storan.`,
+                      `Memadam muat naik ini (${batch.files.length} PDF, ${batch.rows.length} label) dan membuang ${releasedOrders.length} AWB daripadanya dari senarai pesanan. Log audit menyimpan senarai dan sebab anda. PDF kekal dalam storan.`
                     )}
               </p>
               <label>
@@ -724,10 +762,7 @@ export function AwbIntake({
                 disabled={busy || lockedOrders.length > 0}
               >
                 <Trash2 size={16} />
-                {t(
-                  "Delete upload and its AWBs",
-                  "Padam muat naik dan AWB-nya",
-                )}
+                {t("Delete upload and its AWBs", "Padam muat naik dan AWB-nya")}
               </Button>
               <Button
                 type="button"
@@ -743,14 +778,14 @@ export function AwbIntake({
               <Check size={17} />
               {t(
                 "Admin handoff confirmed. Printing, packing and dispatch are recorded separately.",
-                "Serahan Admin disahkan. Cetakan, pembungkusan dan penghantaran direkod berasingan.",
+                "Serahan Admin disahkan. Cetakan, pembungkusan dan penghantaran direkod berasingan."
               )}
             </div>
           ) : (
             <div className="inline-note">
               {t(
                 "Review the summary once. Only labels with a problem need attention: resolve or exclude them; duplicates and pages without a label are skipped. Labels read by OCR are marked for comparison but do not need a check. No stock changes until operational movements are recorded.",
-                "Semak ringkasan sekali. Hanya label bermasalah perlu perhatian: selesaikan atau kecualikan; pendua dan halaman tanpa label dilangkau. Label dibaca OCR ditanda untuk perbandingan tetapi tidak perlu disemak. Stok tidak berubah sehingga pergerakan operasi direkod.",
+                "Semak ringkasan sekali. Hanya label bermasalah perlu perhatian: selesaikan atau kecualikan; pendua dan halaman tanpa label dilangkau. Label dibaca OCR ditanda untuk perbandingan tetapi tidak perlu disemak. Stok tidak berubah sehingga pergerakan operasi direkod."
               )}
             </div>
           )}
@@ -761,7 +796,7 @@ export function AwbIntake({
                   new Set(
                     batch.rows
                       .filter((r) => r.awb && !r.excluded)
-                      .map((r) => r.awb),
+                      .map((r) => r.awb)
                   ).size
                 }
               </strong>{" "}
@@ -774,8 +809,8 @@ export function AwbIntake({
                     batch.rows
                       .filter((r) => !r.excluded && r.orderRef)
                       .map((r) =>
-                        JSON.stringify([r.channel, r.store, r.orderRef]),
-                      ),
+                        JSON.stringify([r.channel, r.store, r.orderRef])
+                      )
                   ).size
                 }
               </strong>{" "}
@@ -796,23 +831,22 @@ export function AwbIntake({
                   .filter((f) => f.skippedPages?.length)
                   .map(
                     (f) =>
-                      f.name +
-                      ": " +
-                      t("page", "halaman") +
-                      " " +
-                      f.skippedPages!.join(", "),
+                      `${f.name}: ${t(
+                        "page",
+                        "halaman"
+                      )} ${f.skippedPages!.join(", ")}`
                   )
                   .join(" · ")}
               >
                 <strong>
                   {batch.files.reduce(
                     (n, f) => n + (f.skippedPages?.length ?? 0),
-                    0,
+                    0
                   )}
                 </strong>{" "}
                 {t(
                   "pages skipped (cover/title, no label)",
-                  "halaman dilangkau (kulit/tajuk, tiada label)",
+                  "halaman dilangkau (kulit/tajuk, tiada label)"
                 )}
               </span>
             )}
@@ -823,7 +857,7 @@ export function AwbIntake({
               </span>
             ))}
           </div>
-          {role === "outbound" && batch.confirmedAt && !batch.receivedAt && (
+          {role === "outbound" && !!batch.confirmedAt && !batch.receivedAt && (
             <form
               className="awb-receive"
               onSubmit={async (e) => {
@@ -833,10 +867,11 @@ export function AwbIntake({
                 const saved = await onCommand(
                   "import-receive",
                   { id: batch.id, pic },
-                  { onError: setReceiveError },
+                  { onError: setReceiveError }
                 );
-                if (saved)
+                if (saved) {
                   void open(saved.awbImports!.find((b) => b.id === batch.id)!);
+                }
               }}
             >
               <label>
@@ -849,11 +884,11 @@ export function AwbIntake({
               </Button>
             </form>
           )}
-          {batch.receivedAt && (
+          {!!batch.receivedAt && (
             <p className="field-hint">
               {t("Received by", "Diterima oleh")}: {batch.receivedBy} ·{" "}
               {new Date(batch.receivedAt).toLocaleString(
-                lang === "ms" ? "ms-MY" : "en-MY",
+                lang === "ms" ? "ms-MY" : "en-MY"
               )}
             </p>
           )}
@@ -877,13 +912,12 @@ export function AwbIntake({
                 .filter(
                   (x) =>
                     filter === "all" ||
-                    ["review", "conflict"].includes(x.status),
+                    ["review", "conflict"].includes(x.status)
                 )
                 .map(({ row: r, status }) => (
                   <button
-                    className={
-                      "awb-label-row " + (r.id === selected ? "selected" : "")
-                    }
+                    type="button"
+                    className={`awb-label-row ${r.id === selected ? "selected" : ""}`}
                     key={r.id}
                     onClick={() => {
                       setSelected(r.id);
@@ -895,35 +929,36 @@ export function AwbIntake({
                         (r.reviewNote === "Linked packing list"
                           ? t(
                               "Linked packing list",
-                              "Senarai pembungkusan dipautkan",
+                              "Senarai pembungkusan dipautkan"
                             )
                           : t(
                               "Unidentified label",
-                              "Label belum dikenal pasti",
+                              "Label belum dikenal pasti"
                             ))}
                     </span>
                     <small>
                       {r.orderRef || "—"} · {r.channel}
                     </small>
                     <span
-                      className={
-                        "status-pill " +
-                        (["review", "conflict"].includes(status)
+                      className={`status-pill ${
+                        ["review", "conflict"].includes(status)
                           ? "tone-warning"
-                          : "tone-muted")
-                      }
+                          : "tone-muted"
+                      }`}
                     >
                       {statusText(status)}
                     </span>
                   </button>
                 ))}
-              {canEdit && (
+              {canEdit ? (
                 <Button
                   variant="ghost"
                   className="m-3"
                   onClick={() => {
-                    const first = batch.files[0];
-                    if (!first) return;
+                    const [first] = batch.files;
+                    if (!first) {
+                      return;
+                    }
                     const r: ImportRow = {
                       id: crypto.randomUUID(),
                       awb: "",
@@ -949,7 +984,7 @@ export function AwbIntake({
                   <Plus size={15} />
                   {t("Add missed label", "Tambah label tertinggal")}
                 </Button>
-              )}
+              ) : null}
             </section>
             <section className="panel awb-editor">
               {row ? (
@@ -1031,14 +1066,14 @@ export function AwbIntake({
                     <h3 className="section-label">
                       {t(
                         "EXPECTED CONTENTS · EDITABLE FULLKIT DEFAULTS",
-                        "KANDUNGAN DIJANGKA · NILAI ASAS FULLKIT BOLEH DIEDIT",
+                        "KANDUNGAN DIJANGKA · NILAI ASAS FULLKIT BOLEH DIEDIT"
                       )}
                     </h3>
                     {row.lines.map((line, i) => {
                       const update = (patch: Partial<typeof line>) =>
                         change({
                           lines: row.lines.map((l, j) =>
-                            i === j ? { ...l, ...patch } : l,
+                            i === j ? { ...l, ...patch } : l
                           ),
                           reviewed: false,
                         });
@@ -1052,18 +1087,16 @@ export function AwbIntake({
                               onChange={(e) => {
                                 const d = defaultFor(
                                   e.target.value,
-                                  state.skuAliases,
+                                  state.skuAliases
                                 );
                                 update({
                                   sku: e.target.value,
-                                  ...(d
-                                    ? {
-                                        product: d.product,
-                                        units: d.units,
-                                        originalUnits: d.units,
-                                        canonical: d.canonical,
-                                      }
-                                    : {}),
+                                  ...(d && {
+                                    product: d.product,
+                                    units: d.units,
+                                    originalUnits: d.units,
+                                    canonical: d.canonical,
+                                  }),
                                 });
                               }}
                             />
@@ -1125,13 +1158,11 @@ export function AwbIntake({
                               ? `${line.packages * line.units} ${units(lang, products.find((p) => p.id === line.product)?.unit ?? "bottle")}`
                               : "—"}
                           </small>
-                          {canEdit && (
+                          {canEdit ? (
                             <Button
                               size="icon"
                               variant="ghost"
-                              aria-label={
-                                t("Remove line", "Padam baris") + ` ${i + 1}`
-                              }
+                              aria-label={`${t("Remove line", "Padam baris")} ${i + 1}`}
                               onClick={() =>
                                 change({
                                   lines: row.lines.filter((_, j) => j !== i),
@@ -1141,40 +1172,41 @@ export function AwbIntake({
                             >
                               <X size={14} />
                             </Button>
-                          )}
+                          ) : null}
                           {canEdit &&
-                            line.sku.trim() &&
-                            !defaultFor(line.sku, state.skuAliases) && (
-                              <div className="awb-sku-hint">
-                                <span>
-                                  {isRetiredSku(line.sku, state.skuAliases)
-                                    ? t(
-                                        "Unknown SKU — this SKU is retired in Package SKUs. Reactivate it there, or enter the product and units here.",
-                                        "SKU tidak dikenali — SKU ini telah dihentikan dalam SKU pakej. Aktifkan semula di sana, atau masukkan produk dan unit di sini.",
-                                      )
-                                    : t(
-                                        "Unknown SKU — add it to Package SKUs once so future labels resolve automatically.",
-                                        "SKU tidak dikenali — tambah ke SKU pakej sekali supaya label akan datang dikenal pasti secara automatik.",
-                                      )}{" "}
-                                  {isRetiredSku(line.sku, state.skuAliases)
-                                    ? null
-                                    : skuAliasProblem(line.sku)
+                          line.sku.trim() &&
+                          !defaultFor(line.sku, state.skuAliases) ? (
+                            <div className="awb-sku-hint">
+                              <span>
+                                {isRetiredSku(line.sku, state.skuAliases)
+                                  ? t(
+                                      "Unknown SKU — this SKU is retired in Package SKUs. Reactivate it there, or enter the product and units here.",
+                                      "SKU tidak dikenali — SKU ini telah dihentikan dalam SKU pakej. Aktifkan semula di sana, atau masukkan produk dan unit di sini."
+                                    )
+                                  : t(
+                                      "Unknown SKU — add it to Package SKUs once so future labels resolve automatically.",
+                                      "SKU tidak dikenali — tambah ke SKU pakej sekali supaya label akan datang dikenal pasti secara automatik."
+                                    )}{" "}
+                                {isRetiredSku(line.sku, state.skuAliases)
+                                  ? null
+                                  : skuAliasProblem(line.sku)
                                     ? t(
                                         "This SKU cannot be remembered: use 3 to 40 letters, digits, - or _, with a letter.",
-                                        "SKU ini tidak boleh diingat: gunakan 3 hingga 40 huruf, digit, - atau _, dengan sekurang-kurangnya satu huruf.",
+                                        "SKU ini tidak boleh diingat: gunakan 3 hingga 40 huruf, digit, - atau _, dengan sekurang-kurangnya satu huruf."
                                       )
-                                    : !products.some(
-                                          (p) => p.id === line.product,
+                                    : products.every(
+                                          (p) => p.id !== line.product
                                         ) ||
                                         !line.units ||
                                         line.units > 1000
                                       ? t(
                                           "Choose the product and units per package first.",
-                                          "Pilih produk dan unit setiap pakej dahulu.",
+                                          "Pilih produk dan unit setiap pakej dahulu."
                                         )
                                       : null}
-                                </span>
-                                {canMapSkus && !isRetiredSku(line.sku, state.skuAliases) && (
+                              </span>
+                              {!!canMapSkus &&
+                                !isRetiredSku(line.sku, state.skuAliases) && (
                                   <Input
                                     className="awb-sku-name"
                                     value={skuNames[`${row.id}:${i}`] ?? ""}
@@ -1183,11 +1215,11 @@ export function AwbIntake({
                                     disabled={busy}
                                     aria-label={t(
                                       "Display name for the catalogue (optional)",
-                                      "Nama paparan untuk katalog (pilihan)",
+                                      "Nama paparan untuk katalog (pilihan)"
                                     )}
                                     placeholder={t(
                                       "Display name (optional)",
-                                      "Nama paparan (pilihan)",
+                                      "Nama paparan (pilihan)"
                                     )}
                                     onChange={(e) =>
                                       setSkuNames((names) => ({
@@ -1197,17 +1229,18 @@ export function AwbIntake({
                                     }
                                   />
                                 )}
-                                {canMapSkus && !isRetiredSku(line.sku, state.skuAliases) && (
+                              {!!canMapSkus &&
+                                !isRetiredSku(line.sku, state.skuAliases) && (
                                   <Button
                                     size="sm"
                                     variant="outline"
                                     disabled={
                                       busy ||
                                       !!skuAliasProblem(line.sku) ||
-                                      !products.some(
-                                        (p) => p.id === line.product,
+                                      products.every(
+                                        (p) => p.id !== line.product
                                       ) ||
-                                      !Number.isInteger(line.units) ||
+                                      !Number.isSafeInteger(line.units) ||
                                       Number(line.units) < 1 ||
                                       Number(line.units) > 1000
                                     }
@@ -1218,8 +1251,8 @@ export function AwbIntake({
                                     {t("Remember this SKU", "Ingat SKU ini")}
                                   </Button>
                                 )}
-                              </div>
-                            )}
+                            </div>
+                          ) : null}
                           {skuMessage?.key === `${row.id}:${i}` &&
                             (skuMessage.error ? (
                               <FormError
@@ -1237,7 +1270,7 @@ export function AwbIntake({
                         </div>
                       );
                     })}
-                    {canEdit && (
+                    {canEdit ? (
                       <Button
                         variant="ghost"
                         onClick={() =>
@@ -1260,16 +1293,16 @@ export function AwbIntake({
                         <Plus size={15} />
                         {t("Add product line", "Tambah baris produk")}
                       </Button>
-                    )}
+                    ) : null}
                     {(rowProblems(row).length > 0 ||
                       ["review", "conflict"].includes(
-                        rowStatus(row, batch, state),
+                        rowStatus(row, batch, state)
                       )) && (
                       <div className="awb-problems">
                         <strong>
                           {t(
                             "Check before confirming",
-                            "Semak sebelum mengesahkan",
+                            "Semak sebelum mengesahkan"
                           )}
                         </strong>
                         <ul>
@@ -1280,7 +1313,7 @@ export function AwbIntake({
                             <li>
                               {t(
                                 "This AWB has different details elsewhere. Resolve the conflicting draft or exclude it; a released order requires supervisor correction.",
-                                "AWB ini mempunyai butiran berbeza. Selesaikan konflik atau kecualikan; pesanan diserahkan memerlukan pembetulan penyelia.",
+                                "AWB ini mempunyai butiran berbeza. Selesaikan konflik atau kecualikan; pesanan diserahkan memerlukan pembetulan penyelia."
                               )}
                             </li>
                           )}
@@ -1289,7 +1322,7 @@ export function AwbIntake({
                               <li>
                                 {t(
                                   "This order has multiple AWBs. Confirm the allocation for this parcel.",
-                                  "Pesanan ini mempunyai beberapa AWB. Sahkan kandungan untuk bungkusan ini.",
+                                  "Pesanan ini mempunyai beberapa AWB. Sahkan kandungan untuk bungkusan ini."
                                 )}
                               </li>
                             )}
@@ -1303,14 +1336,14 @@ export function AwbIntake({
                             n === OCR_NOTE
                               ? t(
                                   "Read by OCR — compare with the PDF.",
-                                  "Dibaca oleh OCR — bandingkan dengan PDF.",
+                                  "Dibaca oleh OCR — bandingkan dengan PDF."
                                 )
                               : n === NO_ORDER_REF_NOTE
                                 ? t(
                                     "No order reference printed; the AWB stands in as the reference.",
-                                    "Tiada rujukan pesanan dicetak; AWB digunakan sebagai rujukan.",
+                                    "Tiada rujukan pesanan dicetak; AWB digunakan sebagai rujukan."
                                   )
-                                : n,
+                                : n
                           )
                           .join(" ")}
                       </p>
@@ -1318,7 +1351,7 @@ export function AwbIntake({
                     <label>
                       {t(
                         "Note (required to exclude a label)",
-                        "Catatan (diperlukan untuk mengecualikan label)",
+                        "Catatan (diperlukan untuk mengecualikan label)"
                       )}
                       <Input
                         maxLength={1000}
@@ -1327,12 +1360,14 @@ export function AwbIntake({
                         onChange={(e) => change({ reviewNote: e.target.value })}
                       />
                     </label>
-                    {canEdit && (
+                    {canEdit ? (
                       <div className="awb-review-checks">
                         {/* Only a label with something to verify asks for the check. */}
-                        {(row.reviewed ||
+                        {!!(
+                          row.reviewed ||
                           row.warnings.length > 0 ||
-                          rowStatus(row, batch, state) === "review") && (
+                          rowStatus(row, batch, state) === "review"
+                        ) && (
                           <label className="awb-check">
                             <input
                               type="checkbox"
@@ -1343,7 +1378,7 @@ export function AwbIntake({
                             />
                             {t(
                               "I checked the flagged fields and parcel allocation",
-                              "Saya telah menyemak butiran dan kandungan bungkusan",
+                              "Saya telah menyemak butiran dan kandungan bungkusan"
                             )}
                           </label>
                         )}
@@ -1357,11 +1392,11 @@ export function AwbIntake({
                           />
                           {t(
                             "Exclude from this handoff (reason required)",
-                            "Kecualikan daripada serahan ini (sebab diperlukan)",
+                            "Kecualikan daripada serahan ini (sebab diperlukan)"
                           )}
                         </label>
                       </div>
-                    )}
+                    ) : null}
                     {row.sources.some((s) => s.method === "manual") && (
                       <div className="awb-fields">
                         <label>
@@ -1398,7 +1433,7 @@ export function AwbIntake({
                             min={1}
                             max={
                               batch.files.find(
-                                (f) => f.id === row.sources[0].file,
+                                (f) => f.id === row.sources[0].file
                               )?.pages
                             }
                             disabled={!canEdit}
@@ -1438,14 +1473,14 @@ export function AwbIntake({
                         );
                       })}
                     </div>
-                    {preview && (
+                    {!!preview && (
                       <PdfSource
                         file={preview.file}
                         page={preview.page}
                         lang={lang}
                       />
                     )}
-                    {row.original && (
+                    {!!row.original && (
                       <details className="field-hint">
                         <summary>
                           {t("Original extraction", "Hasil asal")}
@@ -1466,58 +1501,63 @@ export function AwbIntake({
       )}
     </>
   );
-}
+};
 
 function PdfSource({
   file,
   page,
   lang,
 }: {
-  file: ImportFile;
-  page: number;
-  lang: Lang;
+  readonly file: ImportFile;
+  readonly page: number;
+  readonly lang: Lang;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    let active = true;
+    let isActive = true;
     let cleanup: (() => Promise<void>) | undefined;
-    async function render() {
+    const render = async () => {
       try {
         const res = await fetch(
-          "/api/awb-files?path=" + encodeURIComponent(file.path),
+          `/api/awb-files?path=${encodeURIComponent(file.path)}`
         );
         const result = await res.json();
-        if (!res.ok) throw new Error(result.error);
+        if (!res.ok) {
+          throw new Error(result.error);
+        }
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdf.worker.min.mjs";
         const task = pdfjs.getDocument({ url: result.url });
         cleanup = () => task.destroy();
         const doc = await task.promise;
-        if (!active) {
+        if (!isActive) {
           await task.destroy();
           return;
         }
         const p = await doc.getPage(page);
-        if (!canvas.current) return;
+        if (!canvas.current) {
+          return;
+        }
         const viewport = p.getViewport({ scale: 1.5 });
         canvas.current.width = viewport.width;
         canvas.current.height = viewport.height;
         await p.render({ canvas: canvas.current, viewport }).promise;
       } catch {
-        if (active)
+        if (isActive) {
           setError(
             tr(
               lang,
               "Unable to preview this PDF. Try opening it again.",
-              "Pratonton PDF gagal. Cuba buka semula.",
-            ),
+              "Pratonton PDF gagal. Cuba buka semula."
+            )
           );
+        }
       }
-    }
+    };
     void render();
     return () => {
-      active = false;
+      isActive = false;
       void cleanup?.();
     };
   }, [file.path, page, lang]);
@@ -1532,39 +1572,54 @@ function PdfSource({
   );
 }
 
-/** Finds any AWB on the site by number, whatever its work date (screens show one day). */
-function ArchiveLookup({ workspaceId, lang }: { workspaceId: string; lang: Lang }) {
+/**
+ * Finds any AWB on the site by number, whatever its work date (screens show one day).
+ */
+function ArchiveLookup({
+  workspaceId,
+  lang,
+}: {
+  readonly workspaceId: string;
+  readonly lang: Lang;
+}) {
   const t = (en: string, ms: string) => tr(lang, en, ms);
-  const [query, setQuery] = useState(""),
-    [results, setResults] = useState<Order[] | null>(null),
-    [error, setError] = useState(""),
-    [loading, setLoading] = useState(false);
-  async function search() {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Order[] | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const search = async () => {
     const q = query.trim();
     if (q.length < 3) {
-      setError(t("Enter at least 3 characters of the AWB.", "Masukkan sekurang-kurangnya 3 aksara AWB."));
+      setError(
+        t(
+          "Enter at least 3 characters of the AWB.",
+          "Masukkan sekurang-kurangnya 3 aksara AWB."
+        )
+      );
       return;
     }
     setLoading(true);
     setError("");
     const res = await fetch(
-      "/api/draft?workspace=" + encodeURIComponent(workspaceId) + "&archive=" + encodeURIComponent(q),
-      { cache: "no-store" },
+      `/api/draft?workspace=${encodeURIComponent(workspaceId)}&archive=${encodeURIComponent(q)}`,
+      { cache: "no-store" }
     ).catch(() => null);
     const data = await res?.json().catch(() => ({}));
     setLoading(false);
     if (!res?.ok || !Array.isArray(data?.orders)) {
-      setError(data?.error ?? t("Unable to search AWBs.", "Tidak dapat mencari AWB."));
+      setError(
+        data?.error ?? t("Unable to search AWBs.", "Tidak dapat mencari AWB.")
+      );
       return;
     }
     setResults(data.orders);
-  }
+  };
   return (
     <Panel
       title={t("Find an AWB", "Cari AWB")}
       detail={t(
         "Search every AWB on this site by number, whatever its work date.",
-        "Cari mana-mana AWB di tapak ini mengikut nombor, apa jua tarikh kerjanya.",
+        "Cari mana-mana AWB di tapak ini mengikut nombor, apa jua tarikh kerjanya."
       )}
     >
       <form
@@ -1585,8 +1640,8 @@ function ArchiveLookup({ workspaceId, lang }: { workspaceId: string; lang: Lang 
         </Button>
       </form>
       <FormError message={error} />
-      {results && !results.length && (
-        <p className="text-sm text-muted-foreground">
+      {!!results && !results.length && (
+        <p className="text-muted-foreground text-sm">
           {t("No AWB matches.", "Tiada AWB sepadan.")}
         </p>
       )}

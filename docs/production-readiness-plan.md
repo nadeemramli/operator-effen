@@ -37,7 +37,7 @@ The initial architecture recommendation is cloud-backed operation with controlle
 These are repository observations, not measurements of hosted capacity. Recheck them before implementation.
 
 | Observation | Repository reference | Planning implication |
-|---|---|---|
+| --- | --- | --- |
 | Operational draft stored as one JSON workspace per Auth user | [Workspace migration](../supabase/migrations/20260921023258_ui_draft_workspace.sql) | Individual staff identities need a shared workspace/membership model, rather than separate operational copies. |
 | Each command reads, transforms, rewrites and returns the workspace; application state is capped at 1,800,000 serialized bytes | [Draft endpoint](../apps/web/src/app/api/draft/route.ts) | Replace whole-workspace operations with scoped records and payloads; simply raising limits is not the scaling solution. |
 | One conditional revision protects the entire workspace | [Draft endpoint](../apps/web/src/app/api/draft/route.ts) | Keep overwrite protection while removing contention between unrelated actions. |
@@ -55,7 +55,7 @@ Authoritative inventory must enforce its rules through every database/API write 
 Evaluate quality through explicit scenarios and acceptance criteria:
 
 | Dimension | Factory question | Evidence required |
-|---|---|---|
+| --- | --- | --- |
 | Performance | Can a low-end workstation scan, find an order and record work without waiting? | Real-device interaction timings, payload sizes and production-build traces |
 | Capacity | Can a shift log in and work concurrently? | Login burst, concurrent reads/writes, same-carton contention and long-running load tests |
 | Correctness | Can stock be deducted twice, go negative or lose batch linkage? | Transactional constraints, duplicate-request tests and conservation checks |
@@ -96,7 +96,7 @@ Measure application/database region latency from Malaysia and colocate their com
 A cached page alone does not preserve work. Use an offline-capable app shell plus transactional local storage and a durable outbox. A previously provisioned device may reopen cached workflows during an outage; first-time login and first-time installation still require connectivity.
 
 | Action | Proposed initial offline policy |
-|---|---|
+| --- | --- |
 | View cached assignments/reference data | Allowed, clearly displaying last synchronization time |
 | Draft a production observation, count or note | Save locally as pending; validate and attribute on sync |
 | Capture packing work for previously assigned/reserved stock | Allow only under a defined reservation/ownership policy; keep pending status until accepted |
@@ -121,7 +121,7 @@ Browser storage can be evicted or manually cleared, and a damaged/lost device ca
 ## Candidate libraries and frameworks
 
 | Candidate | Role | Decision |
-|---|---|---|
+| --- | --- | --- |
 | Existing Next.js + Supabase/Postgres | UI, identity, transactional data and realtime | Retain, with the data/authorization redesign above |
 | TanStack Query | Scoped server-data cache, invalidation and mutation lifecycle | Evaluate for replacing bespoke fetch/state flows; persistence and safe retries require explicit configuration and server support. [Documentation](https://tanstack.com/query/latest/docs/framework/react/guides/mutations) |
 | Dexie + IndexedDB | Transactional local drafts and command outbox | Starting candidate for a limited offline scope. Dexie supplies storage, not inventory conflict rules or a complete sync service. [Documentation](https://dexie.org/docs/API-Reference) |
@@ -145,7 +145,7 @@ Plan backward-compatible database and API changes: old clients may return after 
 These are proposed acceptance targets, not current measurements or platform guarantees. Confirm them after device/workload discovery.
 
 | Measure | Initial proposal |
-|---|---|
+| --- | --- |
 | Routine scan/click feedback | p95 under 200 ms on the weakest supported device |
 | Online save acknowledged after database commit | p95 under 1 second under agreed peak load, with p99 reported |
 | Useful cold workspace | Within 3 seconds on the agreed factory connection/device |

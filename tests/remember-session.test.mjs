@@ -1,9 +1,14 @@
 // "Keep me signed in" off must leave auth cookies without an expiry, and never block sign-out.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { authCookieOptions } from "../apps/web/src/lib/supabase/remember.ts";
+import { authCookieOptions } from "@operator/web/src/lib/supabase/remember.ts";
 
-const long = { path: "/", sameSite: "lax", httpOnly: false, maxAge: 34560000 };
+const long = {
+  path: "/",
+  sameSite: "lax",
+  httpOnly: false,
+  maxAge: 34_560_000,
+};
 
 test("remembered sign-ins keep the library's long-lived cookie", () => {
   assert.deepEqual(authCookieOptions(long, false), long);

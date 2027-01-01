@@ -7,7 +7,7 @@ Read the [architecture and readiness plan](production-readiness-plan.md) first. 
 ## Dependency map
 
 | Workstream | Issue | Depends on |
-|---|---|---|
+| --- | --- | --- |
 | establish workload, device baseline and acceptance targets | [#8](https://github.com/nadeemramli/operator-effen/issues/8) | None |
 | verify staff identity, workspace permissions and security controls | [#9](https://github.com/nadeemramli/operator-effen/issues/9) | [#8](https://github.com/nadeemramli/operator-effen/issues/8) |
 | implement transactional records, safe retries and inventory audit | [#10](https://github.com/nadeemramli/operator-effen/issues/10) | [#8](https://github.com/nadeemramli/operator-effen/issues/8), [#9](https://github.com/nadeemramli/operator-effen/issues/9) |
@@ -147,7 +147,7 @@ Acceptance:
 ## Decision register
 
 | ID | Decision | Status / continuation |
-|---|---|---|
+| --- | --- | --- |
 | D1 | Staffing and outage requirement | Confirmed: 7–10 phone packers, 2 production laptop users, 2 supervisor laptop users; approximately 2–3 hours offline |
 | D2 | Supported phone OS/browser, personal versus managed devices | Open; record in #8 and #12 |
 | D3 | Orders/actions per hour, daily PDFs and retained history | Open; measure and size downloads/outbox in #8 |
@@ -172,7 +172,7 @@ Acceptance:
 
 Copy this into the issue completion comment or a sanitized linked report:
 
-~~~markdown
+```markdown
 - Date/time and timezone:
 - Issue / PR / commit:
 - Environment and synthetic fixture volume:
@@ -185,6 +185,6 @@ Copy this into the issue completion comment or a sanitized linked report:
 - Restore/rollback outcome, measured RTO/RPO where relevant:
 - Accepted decisions / remaining limitations:
 - Operator pilot acceptance where relevant:
-~~~
+```
 
 Do not include secret values, real customer PDFs, private staff rosters or private discovery notes. Retain sanitized failures as evidence rather than declaring a gate passed from a build alone.

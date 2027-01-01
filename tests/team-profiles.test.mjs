@@ -9,26 +9,26 @@ import {
   people,
   profileManagers,
   teamProfiles,
-} from "../apps/web/src/lib/draft.ts";
+} from "@operator/web/src/lib/draft.ts";
 import {
   effectiveCapabilities,
   outOfScopeKeys,
-} from "../apps/web/src/lib/access.ts";
+} from "@operator/web/src/lib/access.ts";
 
 const member = (role, n = 1) => ({
   kind: "member",
   role,
-  name: "Synthetic " + role,
+  name: `Synthetic ${role}`,
   userId: `00000000-0000-4000-8000-00000000004${n}`,
   siteId: "site-a",
 });
-const PROD = member("production"),
-  INTAKE = member("intake", 2),
-  OUT = member("outbound", 3),
-  HR = member("hr", 4);
+const PROD = member("production");
+const INTAKE = member("intake", 2);
+const OUT = member("outbound", 3);
+const HR = member("hr", 4);
 const ids = Array.from(
   { length: 6 },
-  (_, i) => `30000000-0000-4000-8000-0000000000b${i}`,
+  (_, i) => `30000000-0000-4000-8000-0000000000b${i}`
 );
 const run = (s, actor, type, input) => {
   const next = applyCommand(s, {
@@ -53,7 +53,7 @@ test("an operational workspace offers no sample names: presets come from team pr
   assert.deepEqual(teamProfiles(createDraft()), []);
   assert.deepEqual(
     packerProfiles(createDraft()).map((p) => p.name),
-    ["Sample Packer A", "Sample Packer B"],
+    ["Sample Packer A", "Sample Packer B"]
   );
   s = run(s, PROD, "staff-profile-create", {
     profileId: ids[0],
@@ -72,18 +72,19 @@ test("an operational workspace offers no sample names: presets come from team pr
   });
   assert.deepEqual(
     teamProfiles(s).map((p) => p.name),
-    ["Synthetic Faris", "Synthetic Mei", "Synthetic Raj"],
+    ["Synthetic Faris", "Synthetic Mei", "Synthetic Raj"]
   );
   assert.deepEqual(
     teamProfiles(s, "production").map((p) => p.name),
-    ["Synthetic Faris"],
+    ["Synthetic Faris"]
   );
   assert.deepEqual(
     teamProfiles(s, "intake").map((p) => p.role),
-    ["intake"],
+    ["intake"]
   );
-  for (const name of teamProfiles(s).map((p) => p.name))
+  for (const name of teamProfiles(s).map((p) => p.name)) {
     assert.ok(!people.includes(name));
+  }
   // Team profiles never become packers and packer profiles never become PIC presets.
   assert.deepEqual(packerProfiles(s), []);
   s = run(s, OUT, "staff-profile-create", {
@@ -92,15 +93,15 @@ test("an operational workspace offers no sample names: presets come from team pr
   });
   assert.deepEqual(
     packerProfiles(s).map((p) => p.name),
-    ["Synthetic Ali"],
+    ["Synthetic Ali"]
   );
   assert.equal(teamProfiles(s).length, 3);
-  const added = s.events.find((e) => e.entity === "staff:" + ids[0]);
+  const added = s.events.find((e) => e.entity === `staff:${ids[0]}`);
   assert.equal(added.action, "Team profile added");
-  assert.match(added.detail, /Synthetic Faris · Production supervisor/);
+  assert.match(added.detail, /Synthetic Faris · Production supervisor/u);
   assert.equal(
     s.staffProfiles.find((p) => p.id === ids[0]).createdBy.userId,
-    PROD.userId,
+    PROD.userId
   );
 });
 
@@ -111,32 +112,34 @@ test("each supervisor manages their own team; HR manages every team; others are 
   assert.deepEqual(profileManagers("packer"), ["outbound", "hr"]);
   for (const role of ["production", "intake", "outbound"]) {
     assert.ok(
-      run(s, HR, "staff-profile-create", input(role)).staffProfiles.length,
+      run(s, HR, "staff-profile-create", input(role)).staffProfiles.length
     );
     assert.ok(
       run(s, member(role), "staff-profile-create", input(role)).staffProfiles
-        .length,
+        .length
     );
     for (const other of ["production", "intake", "outbound"].filter(
-      (r) => r !== role,
-    ))
+      (r) => r !== role
+    )) {
       assert.throws(
         () => run(s, member(other), "staff-profile-create", input(role)),
-        /responsible supervisor/,
+        /responsible supervisor/u
       );
+    }
   }
-  for (const role of ["packer", "driver", "admin", "management"])
+  for (const role of ["packer", "driver", "admin", "management"]) {
     assert.throws(
       () => run(s, member(role), "staff-profile-create", input("production")),
-      /does not permit/,
+      /does not permit/u
     );
+  }
   assert.throws(
     () => run(s, HR, "staff-profile-create", input("driver")),
-    /packer, production, stock-in or stock-out/,
+    /packer, production, stock-in or stock-out/u
   );
   assert.throws(
     () => run(s, HR, "staff-profile-create", input("hr")),
-    /packer, production, stock-in or stock-out/,
+    /packer, production, stock-in or stock-out/u
   );
 });
 
@@ -154,7 +157,7 @@ test("team names are unique across teams while active; renames keep earlier reco
         name: "synthetic faris",
         role: "intake",
       }),
-    /teammate already has this name/,
+    /teammate already has this name/u
   );
   // The same name may be a packer: packers are a separate list, referenced by ID.
   s = run(s, OUT, "staff-profile-create", {
@@ -167,8 +170,8 @@ test("team names are unique across teams while active; renames keep earlier reco
     qty: 10,
     pic: "Synthetic Faris",
   });
-  const sent = s.events[0];
-  assert.match(sent.detail, /sent · Synthetic Faris/);
+  const [sent] = s.events;
+  assert.match(sent.detail, /sent · Synthetic Faris/u);
   s = run(s, PROD, "staff-profile-update", {
     id: ids[0],
     name: "Synthetic Faris B",
@@ -176,14 +179,14 @@ test("team names are unique across teams while active; renames keep earlier reco
   assert.equal(s.events.find((e) => e.id === sent.id).detail, sent.detail);
   assert.deepEqual(
     teamProfiles(s, "production").map((p) => p.name),
-    ["Synthetic Faris B"],
+    ["Synthetic Faris B"]
   );
   assert.equal(s.events[0].action, "Team profile updated");
-  assert.match(s.events[0].detail, /Synthetic Faris → Synthetic Faris B/);
+  assert.match(s.events[0].detail, /Synthetic Faris → Synthetic Faris B/u);
   // Only the owning team (or HR) renames or deactivates it.
   assert.throws(
     () => run(s, INTAKE, "staff-profile-update", { id: ids[0], active: false }),
-    /responsible supervisor/,
+    /responsible supervisor/u
   );
   s = run(s, HR, "staff-profile-update", { id: ids[0], active: false });
   assert.deepEqual(teamProfiles(s), []);
@@ -196,13 +199,13 @@ test("team names are unique across teams while active; renames keep earlier reco
   });
   assert.throws(
     () => run(s, PROD, "staff-profile-update", { id: ids[0], active: true }),
-    /Rename one of them first/,
+    /Rename one of them first/u
   );
   s = run(s, INTAKE, "staff-profile-update", { id: ids[1], active: false });
   s = run(s, PROD, "staff-profile-update", { id: ids[0], active: true });
   assert.deepEqual(
     teamProfiles(s).map((p) => p.id),
-    [ids[0]],
+    [ids[0]]
   );
 });
 
@@ -218,7 +221,7 @@ test("packer rules are unchanged: outbound or HR only, unique among active packe
         profileId: ids[1],
         name: "Other",
       }),
-    /responsible supervisor/,
+    /responsible supervisor/u
   );
   assert.throws(
     () =>
@@ -227,11 +230,11 @@ test("packer rules are unchanged: outbound or HR only, unique among active packe
         name: "synthetic ali",
         role: "packer",
       }),
-    /active packer already has this name/,
+    /active packer already has this name/u
   );
   assert.throws(
     () => run(s, PROD, "staff-profile-update", { id: ids[0], active: false }),
-    /responsible supervisor/,
+    /responsible supervisor/u
   );
   assert.equal(s.events[0].action, "Packer profile added");
 });

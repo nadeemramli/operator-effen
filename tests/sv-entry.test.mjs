@@ -1,5 +1,4 @@
-// OPER-2: role-based operational entry with explicit capabilities, and separate recorder
-// and performer identity.
+// OPER-2: role-based operational entry with explicit capabilities, and separate recorder and performer identity.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -8,27 +7,35 @@ import {
   findOperation,
   recordOperation,
   recorderLabel,
-} from "../apps/web/src/lib/draft.ts";
+} from "@operator/web/src/lib/draft.ts";
 import {
   attest,
   authorizeMember,
   effectiveCapabilities,
   fingerprint,
   outOfScopeKeys,
-} from "../apps/web/src/lib/access.ts";
-import { commandRules, roleCapabilities } from "../apps/web/src/lib/capabilities.ts";
+} from "@operator/web/src/lib/access.ts";
+import {
+  commandRules,
+  roleCapabilities,
+} from "@operator/web/src/lib/capabilities.ts";
 
 const sv = (role, siteId = "site-a", name = "Synthetic SV") => ({
   kind: "member",
   role,
   name,
-  userId: "user-" + role + "-" + siteId,
+  userId: `user-${role}-${siteId}`,
   siteId,
 });
-const asMember = (s, actor, type, input, capabilities = effectiveCapabilities(actor.role)) =>
-  applyCommand(s, { type, role: actor.role, input, actor, capabilities });
+const asMember = (
+  s,
+  actor,
+  type,
+  input,
+  capabilities = effectiveCapabilities(actor.role)
+) => applyCommand(s, { type, role: actor.role, input, actor, capabilities });
 
-function assignedOrder() {
+const assignedOrder = () => {
   let s = createDraft();
   const actor = sv("outbound");
   s = asMember(s, actor, "sort-count", {
@@ -43,52 +50,101 @@ function assignedOrder() {
     pic: "Sample PIC A",
   });
   return s;
-}
+};
 
 test("packers record their own packing, drivers log trips; supervisors act within their capabilities", () => {
   for (const role of ["packer", "driver"]) {
     const caps = effectiveCapabilities(role);
     assert.deepEqual(
       caps,
-      role === "driver" ? ["trips.log", "feedback.post"] : ["feedback.post", "packing.record"],
+      role === "driver"
+        ? ["trips.log", "feedback.post"]
+        : ["feedback.post", "packing.record"]
     );
     assert.equal(authorizeMember("feedback", caps), null);
     assert.equal(authorizeMember("trip", caps) === null, role === "driver");
     assert.equal(authorizeMember("pack-own", caps) === null, role === "packer");
-    for (const type of ["staff-profile-create", "staff-profile-update", "correct"])
-      assert.match(authorizeMember(type, caps), /supervisor/);
-    for (const type of ["pack", "machine", "dispatch", "adjust", "stage-correct", "reset"])
-      assert.match(authorizeMember(type, caps), /supervisor|not available/);
+    for (const type of [
+      "staff-profile-create",
+      "staff-profile-update",
+      "correct",
+    ]) {
+      assert.match(authorizeMember(type, caps), /supervisor/u);
+    }
+    for (const type of [
+      "pack",
+      "machine",
+      "dispatch",
+      "adjust",
+      "stage-correct",
+      "reset",
+    ]) {
+      assert.match(authorizeMember(type, caps), /supervisor|not available/u);
+    }
   }
-  assert.equal(authorizeMember("pack", effectiveCapabilities("outbound")), null);
-  assert.equal(authorizeMember("machine", effectiveCapabilities("production")), null);
-  assert.equal(authorizeMember("machine", effectiveCapabilities("intake")), null);
-  assert.match(authorizeMember("pack", effectiveCapabilities("production")), /does not permit/);
-  assert.match(authorizeMember("pack-own", effectiveCapabilities("outbound")), /does not permit/);
-  assert.equal(authorizeMember("staff-profile-create", effectiveCapabilities("outbound")), null);
-  assert.match(authorizeMember("reset", effectiveCapabilities("outbound")), /not available/);
+  assert.equal(
+    authorizeMember("pack", effectiveCapabilities("outbound")),
+    null
+  );
+  assert.equal(
+    authorizeMember("machine", effectiveCapabilities("production")),
+    null
+  );
+  assert.equal(
+    authorizeMember("machine", effectiveCapabilities("intake")),
+    null
+  );
+  assert.match(
+    authorizeMember("pack", effectiveCapabilities("production")),
+    /does not permit/u
+  );
+  assert.match(
+    authorizeMember("pack-own", effectiveCapabilities("outbound")),
+    /does not permit/u
+  );
+  assert.equal(
+    authorizeMember("staff-profile-create", effectiveCapabilities("outbound")),
+    null
+  );
+  assert.match(
+    authorizeMember("reset", effectiveCapabilities("outbound")),
+    /not available/u
+  );
 });
 
 test("office admin, HR and management: explicit capabilities, never production/stock corrections", () => {
-  const admin = effectiveCapabilities("admin"),
-    hr = effectiveCapabilities("hr"),
-    mgmt = effectiveCapabilities("management");
+  const admin = effectiveCapabilities("admin");
+  const hr = effectiveCapabilities("hr");
+  const mgmt = effectiveCapabilities("management");
   assert.equal(authorizeMember("import-save", admin), null);
   assert.equal(authorizeMember("import-release", admin), null);
   assert.equal(authorizeMember("review", mgmt), null);
-  for (const caps of [admin, hr, mgmt])
-    for (const type of ["adjust", "stage-correct", "change-step-pic", "transfer", "batch", "correct"])
+  for (const caps of [admin, hr, mgmt]) {
+    for (const type of [
+      "adjust",
+      "stage-correct",
+      "change-step-pic",
+      "transfer",
+      "batch",
+      "correct",
+    ]) {
       assert.notEqual(authorizeMember(type, caps), null, type);
+    }
+  }
   assert.ok(hr.includes("members.manage"));
   assert.equal(authorizeMember("feedback", hr), null);
   // Stock adjustments and production corrections stay with the roles that hold them.
   assert.deepEqual(
-    Object.entries(roleCapabilities).filter(([, c]) => c.includes("stock.adjust")).map(([r]) => r),
-    ["intake"],
+    Object.entries(roleCapabilities)
+      .filter(([, c]) => c.includes("stock.adjust"))
+      .map(([r]) => r),
+    ["intake"]
   );
   assert.deepEqual(
-    Object.entries(roleCapabilities).filter(([, c]) => c.includes("stage.correct")).map(([r]) => r),
-    ["production", "intake"],
+    Object.entries(roleCapabilities)
+      .filter(([, c]) => c.includes("stage.correct"))
+      .map(([r]) => r),
+    ["production", "intake"]
   );
 });
 
@@ -97,15 +153,27 @@ test("site policy narrows a role's capabilities and can never widen them", () =>
     management: ["sources.read", "feedback.post"],
   });
   assert.deepEqual(narrowed, ["sources.read", "feedback.post"]);
-  assert.deepEqual(effectiveCapabilities("packer", { packer: ["stock.adjust", "feedback.post"] }), [
-    "feedback.post",
-  ]);
+  assert.deepEqual(
+    effectiveCapabilities("packer", {
+      packer: ["stock.adjust", "feedback.post"],
+    }),
+    ["feedback.post"]
+  );
   const s = createDraft();
   assert.throws(
-    () => asMember(s, sv("management"), "review", { text: "Check line 2" }, narrowed),
-    /does not permit/,
+    () =>
+      asMember(
+        s,
+        sv("management"),
+        "review",
+        { text: "Check line 2" },
+        narrowed
+      ),
+    /does not permit/u
   );
-  const allowed = asMember(s, sv("management"), "review", { text: "Check line 2" });
+  const allowed = asMember(s, sv("management"), "review", {
+    text: "Check line 2",
+  });
   assert.equal(allowed.notes[0].text, "Check line 2");
   assert.equal(allowed.notes[0].author.userId, "user-management-site-a");
 });
@@ -116,7 +184,7 @@ test("feedback from view-only staff keeps its author, site, record and time", ()
     text: "Label printer jammed twice",
     entity: "TEST-AWB-1003",
   });
-  const note = s.notes[0];
+  const [note] = s.notes;
   assert.equal(note.kind, "feedback");
   assert.equal(note.author.userId, packer.userId);
   assert.equal(note.siteId, "site-a");
@@ -124,8 +192,14 @@ test("feedback from view-only staff keeps its author, site, record and time", ()
   assert.ok(note.at);
   assert.deepEqual(outOfScopeKeys("feedback", createDraft(), s), []);
   assert.throws(
-    () => asMember(createDraft(), packer, "pack", { id: "o-3", actual: 1, pic: "x", labelPic: "x" }),
-    /does not permit/,
+    () =>
+      asMember(createDraft(), packer, "pack", {
+        id: "o-3",
+        actual: 1,
+        pic: "x",
+        labelPic: "x",
+      }),
+    /does not permit/u
   );
 });
 
@@ -140,7 +214,11 @@ test("events created by helpers are stamped with the server recorder", () => {
     expected: 1,
     date: "2026-10-01",
   });
-  assert.ok(s.events.every((e) => e.id === "seed" || e.recorder?.userId === actor.userId));
+  assert.ok(
+    s.events.every(
+      (e) => e.id === "seed" || e.recorder?.userId === actor.userId
+    )
+  );
 });
 
 test("commit signatures bind user, revision, operation, command and exact state", () => {
@@ -155,15 +233,16 @@ test("commit signatures bind user, revision, operation, command and exact state"
     stateText: '{"a":1}',
   };
   const sig = attest(secret, base);
-  assert.match(sig, /^[0-9a-f]{64}$/);
+  assert.match(sig, /^[0-9a-f]{64}$/u);
   for (const change of [
     { userId: "other" },
     { revision: 4 },
     { operationId: "op2" },
     { command: "transfer" },
     { stateText: '{"a":2}' },
-  ])
+  ]) {
     assert.notEqual(attest(secret, { ...base, ...change }), sig);
+  }
   assert.notEqual(attest(Buffer.alloc(32, 8), base), sig);
 });
 
@@ -177,7 +256,7 @@ test("a client-chosen role cannot override the server-derived member role", () =
         input: { product: "cav", code: "X-1", date: "2026-10-01", target: 1 },
         actor: sv("packer"),
       }),
-    /signed-in role/,
+    /signed-in role/u
   );
 });
 
@@ -191,7 +270,7 @@ test("the stock-out SV records the actual packer; recorder and performer stay se
         role: "packer",
         input: { id: "o-3", actual: 2, pic: "Sample Packer A", labelPic: "X" },
       }),
-    /supervisor role/,
+    /supervisor role/u
   );
   assert.throws(
     () =>
@@ -201,7 +280,7 @@ test("the stock-out SV records the actual packer; recorder and performer stay se
         pic: "Sample Packer B",
         labelPic: "Sample Packer B",
       }),
-    /differs from the assigned packer/,
+    /differs from the assigned packer/u
   );
   s = asMember(s, actor, "pack", {
     id: "o-3",
@@ -216,10 +295,10 @@ test("the stock-out SV records the actual packer; recorder and performer stay se
   assert.equal(order.packRecordedBy.userId, actor.userId);
   assert.equal(order.packedAt, "2026-09-01T02:15:00.000Z");
   assert.notEqual(order.packRecordedAt, order.packedAt);
-  const event = s.events[0];
+  const [event] = s.events;
   assert.equal(event.performer, "Sample Packer A");
   assert.equal(event.recorder.userId, actor.userId);
-  assert.match(event.actor, /Synthetic Stock-out SV · Stock-out supervisor/);
+  assert.match(event.actor, /Synthetic Stock-out SV · Stock-out supervisor/u);
 });
 
 test("a different actual packer needs a reason and is visible in audit", () => {
@@ -231,7 +310,10 @@ test("a different actual packer needs a reason and is visible in audit", () => {
     labelPic: "Sample Packer B",
     reason: "Packer A was on break",
   });
-  assert.match(s.events[0].detail, /assigned to Sample Packer A: Packer A was on break/);
+  assert.match(
+    s.events[0].detail,
+    /assigned to Sample Packer A: Packer A was on break/u
+  );
 });
 
 test("historical packer self-declarations keep their original attribution", () => {
@@ -241,7 +323,8 @@ test("historical packer self-declarations keep their original attribution", () =
     id: "legacy-pack",
     entity: "o-1",
     action: "Parcel quantity declared",
-    detail: "Cavernosil: 2 bottle · Sample Packer A · AWB attached by Sample Packer B",
+    detail:
+      "Cavernosil: 2 bottle · Sample Packer A · AWB attached by Sample Packer B",
     actor: "Packer (test view)",
     at: "2026-09-20T01:00:00.000Z",
   });
@@ -249,7 +332,10 @@ test("historical packer self-declarations keep their original attribution", () =
   const legacy = after.events.find((e) => e.id === "legacy-pack");
   assert.equal(legacy.actor, "Packer (test view)");
   assert.equal(legacy.recorder, undefined);
-  assert.deepEqual(after.orders.find((o) => o.id === "o-1"), before);
+  assert.deepEqual(
+    after.orders.find((o) => o.id === "o-1"),
+    before
+  );
 });
 
 test("future occurrence times are rejected; late entries keep the actual time", () => {
@@ -263,28 +349,32 @@ test("future occurrence times are rejected; late entries keep the actual time", 
         labelPic: "X",
         occurredAt: "2999-01-01T09:00",
       }),
-    /future/,
+    /future/u
   );
 });
 
 test("another site's supervisor cannot mutate a site-scoped batch", () => {
   let s = createDraft();
-  s = asMember(s, sv("production", "site-a"), "batch", {
+  s = asMember(s, sv("production"), "batch", {
     product: "ady",
     code: "SITE-A-1",
     date: "2026-10-01",
   });
-  const id = s.batches[0].id;
+  const [{ id }] = s.batches;
   assert.equal(s.batches[0].siteId, "site-a");
   for (const [type, input] of [
     ["machine", { id, stage: "mixing", pic: "PIC" }],
-    ["change-step-pic", { id, stage: "mixing", kind: "correction", pic: "P2", reason: "x" }],
+    [
+      "change-step-pic",
+      { id, stage: "mixing", kind: "correction", pic: "P2", reason: "x" },
+    ],
     ["transfer", { id, pic: "X" }],
-  ])
+  ]) {
     assert.throws(
       () => asMember(s, sv("production", "site-b"), type, input),
-      /another site/,
+      /another site/u
     );
+  }
 });
 
 test("command scopes block edits outside the command's records", () => {
@@ -301,7 +391,10 @@ test("command scopes block edits outside the command's records", () => {
     date: "2026-10-01",
   });
   assert.deepEqual(outOfScopeKeys("batch", s, next), []);
-  s = asMember(next, sv("intake"), "machine-create", { stage: "hologram", name: "Holo 1" });
+  s = asMember(next, sv("intake"), "machine-create", {
+    stage: "hologram",
+    name: "Holo 1",
+  });
   assert.deepEqual(outOfScopeKeys("machine-create", next, s), []);
   assert.ok(commandRules["stage-correct"].stateKeys.includes("batches"));
 });
@@ -313,20 +406,32 @@ test("operation IDs: same payload replays, a different payload with the same ID 
   const c = fingerprint("machine", { id: "b", stage: "mixing", pic: "Q" });
   assert.equal(a, b);
   assert.notEqual(a, c);
-  recordOperation(s, { id: "op-1", type: "machine", fingerprint: a, userId: "u", at: "t" });
+  recordOperation(s, {
+    id: "op-1",
+    type: "machine",
+    fingerprint: a,
+    userId: "u",
+    at: "t",
+  });
   assert.equal(findOperation(s, "op-1").fingerprint, a);
-  for (let i = 0; i < 600; i++)
-    recordOperation(s, { id: "op-x" + i, type: "t", fingerprint: "f", at: "t" });
+  for (let i = 0; i < 600; i += 1) {
+    recordOperation(s, {
+      id: `op-x${i}`,
+      type: "t",
+      fingerprint: "f",
+      at: "t",
+    });
+  }
   assert.equal(s.operations.length, 500);
 });
 
 test("recorder labels distinguish members from the fictional preview", () => {
   assert.equal(
     recorderLabel({ kind: "member", role: "intake", name: "SV Two" }),
-    "SV Two · Stock-in supervisor",
+    "SV Two · Stock-in supervisor"
   );
   assert.equal(
     recorderLabel({ kind: "preview", role: "intake", name: "x" }),
-    "Stock-in supervisor (test view)",
+    "Stock-in supervisor (test view)"
   );
 });

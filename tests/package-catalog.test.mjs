@@ -16,22 +16,23 @@ import {
   rowStatus,
   skuAliasLimit,
   skuAliasProblem,
-} from "../apps/web/src/lib/awb-import.ts";
-import { applyCommand, createDraft } from "../apps/web/src/lib/draft.ts";
-import { outOfScopeKeys } from "../apps/web/src/lib/access.ts";
+} from "@operator/web/src/lib/awb-import.ts";
+import { applyCommand, createDraft } from "@operator/web/src/lib/draft.ts";
+import { outOfScopeKeys } from "@operator/web/src/lib/access.ts";
 
 const file = {
   id: "c".repeat(64),
   name: "synthetic.pdf",
-  path: "tester/" + "c".repeat(64) + ".pdf",
+  path: `tester/${"c".repeat(64)}.pdf`,
   pages: 10,
   size: 1000,
 };
-const page = (text, n = 1) => ({ file: file.id, page: n, text, method: "text" });
-const run = (s, type, input, role = "admin") => applyCommand(s, { type, input, role });
-const label = (sku, packages = 2, awb = "NVMYTEST000901", ref = "CAT-ORDER-1") =>
-  `Ninja Van\n${awb}\nOrder: #${ref}\nProducts:\n${packages}x Product ${sku}`;
-const parse = (s, text) => parseImport([page(text)], "Luxana", "", s.skuAliases).rows[0];
+const page = (text) => ({ file: file.id, page: 1, text, method: "text" });
+const run = (s, type, input) => applyCommand(s, { type, input, role: "admin" });
+const label = (sku, packages = 2) =>
+  `Ninja Van\nNVMYTEST000901\nOrder: #CAT-ORDER-1\nProducts:\n${packages}x Product ${sku}`;
+const parse = (s, text) =>
+  parseImport([page(text)], "Luxana", "", s.skuAliases).rows[0];
 const entry = (s, sku) => packageCatalog(s).filter((e) => e.sku === sku);
 
 test("the catalogue starts as the built-in seed: one active entry per SKU, named and placed by market", () => {
@@ -46,7 +47,7 @@ test("the catalogue starts as the built-in seed: one active entry per SKU, named
     assert.ok(e.name, e.sku);
     assert.equal(skuAliasProblem(e.sku), null, e.sku);
     // Every SG package code is in the SG market, every other one in MY.
-    assert.equal(e.market, /(^|-)SG-/.test(e.canonical) ? "SG" : "MY", e.sku);
+    assert.equal(e.market, /(^|-)SG-/u.test(e.canonical) ? "SG" : "MY", e.sku);
   }
   const by = (sku) => catalog.find((e) => e.sku === sku);
   assert.equal(by("cave04").name, "Cavernosil Pakej 3 Free 1");
@@ -63,11 +64,11 @@ test("the catalogue starts as the built-in seed: one active entry per SKU, named
     [
       ["cav:MY", "Cavernosil", 4],
       ["cav:SG", "Cavernosil SG", 4],
-    ],
+    ]
   );
   assert.equal(
     sections.reduce((n, x) => n + x.entries.length, 0),
-    catalog.length,
+    catalog.length
   );
   assert.equal(new Set(sections.map((x) => x.key)).size, sections.length);
 });
@@ -76,34 +77,52 @@ test("editing a built-in's units creates an override, and labels with that SKU p
   let s = createDraft();
   assert.equal(parse(s, label("syn04")).lines[0].units, 6);
   const input = { sku: "syn04", product: "syn", units: 7, expectedVersion: 0 };
-  assert.throws(() => run(s, "sku-alias-save", input), /reason/);
+  assert.throws(() => run(s, "sku-alias-save", input), /reason/u);
   assert.throws(
     () => run(s, "sku-alias-save", { ...input, units: 6, reason: "x" }),
-    /No package SKU details changed/,
+    /No package SKU details changed/u
   );
-  const next = run(s, "sku-alias-save", { ...input, reason: "Box now holds 7" });
+  const next = run(s, "sku-alias-save", {
+    ...input,
+    reason: "Box now holds 7",
+  });
   assert.deepEqual(outOfScopeKeys("sku-alias-save", s, next), []);
   s = next;
   assert.equal(s.skuAliases.length, 1);
-  const record = s.skuAliases[0];
+  const [record] = s.skuAliases;
   assert.equal(record.sku, "syn04");
   assert.equal(record.origin, "built-in");
   assert.equal(record.units, 7);
-  assert.equal(record.canonical, "SYN-MY-PK42", "a blank package code keeps the built-in one");
-  assert.equal(record.name, "Synovil Pakej 4 Free 2", "a blank name keeps the current one");
+  assert.equal(
+    record.canonical,
+    "SYN-MY-PK42",
+    "a blank package code keeps the built-in one"
+  );
+  assert.equal(
+    record.name,
+    "Synovil Pakej 4 Free 2",
+    "a blank name keeps the current one"
+  );
   assert.equal(record.market, "MY");
   assert.equal(record.version, 1);
   assert.deepEqual(
     record.history.map((h) => [h.kind, h.changes, h.reason]),
-    [["edited", { units: ["6", "7"] }, "Box now holds 7"]],
+    [["edited", { units: ["6", "7"] }, "Box now holds 7"]]
   );
   assert.equal(s.events[0].action, "Built-in package SKU edited");
-  assert.equal(s.events[0].entity, "sku-alias:" + record.id);
+  assert.equal(s.events[0].entity, `sku-alias:${record.id}`);
   // Resolution: the override wins over the built-in.
   assert.equal(defaultFor("SYN04", s.skuAliases).units, 7);
   const row = parse(s, label("syn04"));
   assert.deepEqual(row.lines, [
-    { sku: "syn04", product: "syn", packages: 2, units: 7, originalUnits: 7, canonical: "SYN-MY-PK42" },
+    {
+      sku: "syn04",
+      product: "syn",
+      packages: 2,
+      units: 7,
+      originalUnits: 7,
+      canonical: "SYN-MY-PK42",
+    },
   ]);
   assert.deepEqual(rowProblems(row), []);
   // Still exactly one catalogue entry for the SKU, now carrying the record.
@@ -112,12 +131,12 @@ test("editing a built-in's units creates an override, and labels with that SKU p
   assert.equal(packageCatalog(s).length, packageDefaults.length);
   assert.deepEqual(
     [e.origin, e.units, e.id, e.version, e.history.length, e.seed.units],
-    ["built-in", 7, record.id, 1, 1, 6],
+    ["built-in", 7, record.id, 1, 1, 6]
   );
   // A second admin who opened the untouched built-in is told it changed.
   assert.throws(
     () => run(s, "sku-alias-save", { ...input, units: 8, reason: "late" }),
-    /changed by someone else/,
+    /changed by someone else/u
   );
   // Later edits go through the record; a built-in SKU keeps its SKU.
   s = run(s, "sku-alias-save", {
@@ -144,7 +163,8 @@ test("editing a built-in's units creates an override, and labels with that SKU p
   assert.equal(defaultFor("syn6new", s.skuAliases).units, 6);
   assert.equal(defaultFor("syn6new", s.skuAliases).canonical, "SYN-MY-PK6");
   assert.equal(defaultFor("syn04", s.skuAliases), undefined);
-  const [oldEntry] = entry(s, "syn04"), [newEntry] = entry(s, "syn6new");
+  const [oldEntry] = entry(s, "syn04");
+  const [newEntry] = entry(s, "syn6new");
   assert.equal(oldEntry.active, false);
   assert.equal(oldEntry.renamedTo, "syn6new");
   assert.equal(newEntry.renamedFrom, "syn04");
@@ -155,22 +175,77 @@ test("editing a built-in's units creates an override, and labels with that SKU p
 
 test("a built-in nobody changed yet can be renamed straight from the catalogue", () => {
   // The page names an untouched built-in by fromSku; a reason is required.
-  const input = { fromSku: "cave04", expectedVersion: 0, sku: "cav-pk4", product: "cav", units: 4 };
-  assert.throws(() => run(createDraft(), "sku-alias-save", input), /reason/);
-  let s = run(createDraft(), "sku-alias-save", { ...input, reason: "Shop renamed it" });
+  const input = {
+    fromSku: "cave04",
+    expectedVersion: 0,
+    sku: "cav-pk4",
+    product: "cav",
+    units: 4,
+  };
+  assert.throws(() => run(createDraft(), "sku-alias-save", input), /reason/u);
+  let s = run(createDraft(), "sku-alias-save", {
+    ...input,
+    reason: "Shop renamed it",
+  });
   assert.equal(parse(s, label("cav-pk4")).lines[0].units, 4);
   assert.deepEqual(rowProblems(parse(s, label("cav-pk4"))), []);
   assert.equal(parse(s, label("cave04")).lines[0].product, "");
-  const cav = catalogSections(packageCatalog(s)).find((x) => x.key === "cav:MY");
-  assert.ok(cav.entries.some((e) => e.sku === "cav-pk4" && e.active && e.renamedFrom === "cave04"));
-  assert.ok(cav.entries.some((e) => e.sku === "cave04" && !e.active && e.renamedTo === "cav-pk4"));
+  const cav = catalogSections(packageCatalog(s)).find(
+    (x) => x.key === "cav:MY"
+  );
+  assert.ok(
+    cav.entries.some(
+      (e) => e.sku === "cav-pk4" && e.active && e.renamedFrom === "cave04"
+    )
+  );
+  assert.ok(
+    cav.entries.some(
+      (e) => e.sku === "cave04" && !e.active && e.renamedTo === "cav-pk4"
+    )
+  );
   // The old code can be accepted again while old labels are still printing it.
-  s = run(s, "sku-alias-reactivate", { id: entry(s, "cave04")[0].id, reason: "Old labels still printing" });
+  s = run(s, "sku-alias-reactivate", {
+    id: entry(s, "cave04")[0].id,
+    reason: "Old labels still printing",
+  });
   assert.equal(defaultFor("cave04", s.skuAliases).units, 4);
   // A rename cannot land on another built-in or an existing record, and a wrong fromSku fails.
-  assert.throws(() => run(s, "sku-alias-save", { fromSku: "cave02", expectedVersion: 0, sku: "cave01", product: "cav", units: 1, reason: "x" }), /built-in package SKU/);
-  assert.throws(() => run(s, "sku-alias-save", { fromSku: "cave02", expectedVersion: 0, sku: "cav-pk4", product: "cav", units: 4, reason: "x" }), /already in the catalogue/);
-  assert.throws(() => run(s, "sku-alias-save", { fromSku: "nope99", expectedVersion: 0, sku: "cav-pk5", product: "cav", units: 5, reason: "x" }), /could not be found/);
+  assert.throws(
+    () =>
+      run(s, "sku-alias-save", {
+        fromSku: "cave02",
+        expectedVersion: 0,
+        sku: "cave01",
+        product: "cav",
+        units: 1,
+        reason: "x",
+      }),
+    /built-in package SKU/u
+  );
+  assert.throws(
+    () =>
+      run(s, "sku-alias-save", {
+        fromSku: "cave02",
+        expectedVersion: 0,
+        sku: "cav-pk4",
+        product: "cav",
+        units: 4,
+        reason: "x",
+      }),
+    /already in the catalogue/u
+  );
+  assert.throws(
+    () =>
+      run(s, "sku-alias-save", {
+        fromSku: "nope99",
+        expectedVersion: 0,
+        sku: "cav-pk5",
+        product: "cav",
+        units: 5,
+        reason: "x",
+      }),
+    /could not be found/u
+  );
 });
 
 test("an edited built-in flows through review and release with its new units", () => {
@@ -180,7 +255,12 @@ test("an edited built-in flows through review and release with its new units", (
     units: 5,
     reason: "Promotion box holds 5",
   });
-  const rows = parseImport([page(label("cave04", 3))], "Luxana", "", s.skuAliases).rows;
+  const { rows } = parseImport(
+    [page(label("cave04", 3))],
+    "Luxana",
+    "",
+    s.skuAliases
+  );
   const batch = {
     id: crypto.randomUUID(),
     name: "Synthetic edited built-in",
@@ -203,29 +283,54 @@ test("retiring a built-in hides it from parsing and shows it retired; reactivati
   let s = createDraft();
   assert.throws(
     () => run(s, "sku-alias-reactivate", { sku: "cave04", reason: "x" }),
-    /already active/,
+    /already active/u
   );
-  assert.throws(() => run(s, "sku-alias-retire", { sku: "cave04" }), /reason/);
+  assert.throws(() => run(s, "sku-alias-retire", { sku: "cave04" }), /reason/u);
   assert.throws(
     () => run(s, "sku-alias-retire", { sku: "nosuchsku1", reason: "x" }),
-    /could not be found/,
+    /could not be found/u
   );
-  s = run(s, "sku-alias-retire", { sku: "cave04", reason: "Package withdrawn", expectedVersion: 0 });
-  const record = s.skuAliases[0];
+  s = run(s, "sku-alias-retire", {
+    sku: "cave04",
+    reason: "Package withdrawn",
+    expectedVersion: 0,
+  });
+  const [record] = s.skuAliases;
   assert.deepEqual(
     [record.sku, record.active, record.origin, record.units, record.version],
-    ["cave04", false, "built-in", 4, 1],
+    ["cave04", false, "built-in", 4, 1]
   );
   assert.equal(s.events[0].action, "Package SKU retired");
   assert.equal(defaultFor("cave04", s.skuAliases), undefined);
-  assert.deepEqual(detectReferences(label("cave04"), s.skuAliases).knownSkus, []);
+  assert.deepEqual(
+    detectReferences(label("cave04"), s.skuAliases).knownSkus,
+    []
+  );
   // The label keeps the SKU as a line without a product, so the review flags it.
   const row = parse(s, label("cave04"));
   assert.deepEqual(row.lines, [
-    { sku: "cave04", product: "", packages: 2, units: null, originalUnits: null, canonical: "Manual mapping" },
+    {
+      sku: "cave04",
+      product: "",
+      packages: 2,
+      units: null,
+      originalUnits: null,
+      canonical: "Manual mapping",
+    },
   ]);
-  assert.match(rowProblems(row).join(), /Complete product, SKU and package quantities/);
-  const batch = { id: "b1", name: "x", date: "2026-10-16", files: [file], rows: [row], createdAt: "", updatedAt: "" };
+  assert.match(
+    rowProblems(row).join(","),
+    /Complete product, SKU and package quantities/u
+  );
+  const batch = {
+    id: "b1",
+    name: "x",
+    date: "2026-10-16",
+    files: [file],
+    rows: [row],
+    createdAt: "",
+    updatedAt: "",
+  };
   assert.equal(rowStatus(row, batch, s), "review");
   // Other built-ins are untouched.
   assert.equal(parse(s, label("cave02")).lines[0].units, 2);
@@ -235,17 +340,26 @@ test("retiring a built-in hides it from parsing and shows it retired; reactivati
   // Remembering the retired SKU from a label points to the catalogue instead.
   assert.throws(
     () => run(s, "sku-alias-save", { sku: "cave04", product: "cav", units: 4 }),
-    /retired in the catalogue/,
+    /retired in the catalogue/u
   );
   assert.throws(
-    () => run(s, "sku-alias-retire", { sku: "cave04", reason: "x", expectedVersion: 0 }),
-    /changed by someone else/,
+    () =>
+      run(s, "sku-alias-retire", {
+        sku: "cave04",
+        reason: "x",
+        expectedVersion: 0,
+      }),
+    /changed by someone else/u
   );
   assert.throws(
     () => run(s, "sku-alias-retire", { id: record.id, reason: "again" }),
-    /already retired/,
+    /already retired/u
   );
-  s = run(s, "sku-alias-reactivate", { id: record.id, reason: "Back on sale", expectedVersion: 1 });
+  s = run(s, "sku-alias-reactivate", {
+    id: record.id,
+    reason: "Back on sale",
+    expectedVersion: 1,
+  });
   assert.equal(defaultFor("cave04", s.skuAliases).units, 4);
   assert.equal(parse(s, label("cave04")).lines[0].units, 4);
   assert.equal(entry(s, "cave04")[0].active, true);
@@ -254,7 +368,7 @@ test("retiring a built-in hides it from parsing and shows it retired; reactivati
     [
       ["retired", "Package withdrawn"],
       ["reactivated", "Back on sale"],
-    ],
+    ]
   );
   assert.equal(s.skuAliases.length, 1);
 });
@@ -266,12 +380,19 @@ test("a renamed package SKU: add the new SKU and retire the old one", () => {
     units: 6,
     name: "Synovil Pakej 6",
   });
-  s = run(s, "sku-alias-retire", { sku: "syn04", reason: "Shop renamed the SKU to syn6pakej" });
+  s = run(s, "sku-alias-retire", {
+    sku: "syn04",
+    reason: "Shop renamed the SKU to syn6pakej",
+  });
   assert.equal(parse(s, label("syn6pakej")).lines[0].units, 6);
   assert.deepEqual(rowProblems(parse(s, label("syn6pakej"))), []);
   assert.equal(parse(s, label("syn04")).lines[0].product, "");
-  const syn = catalogSections(packageCatalog(s)).find((x) => x.key === "syn:MY");
-  assert.ok(syn.entries.some((e) => e.sku === "syn6pakej" && e.origin === "custom"));
+  const syn = catalogSections(packageCatalog(s)).find(
+    (x) => x.key === "syn:MY"
+  );
+  assert.ok(
+    syn.entries.some((e) => e.sku === "syn6pakej" && e.origin === "custom")
+  );
   assert.ok(syn.entries.some((e) => e.sku === "syn04" && !e.active));
 });
 
@@ -283,19 +404,30 @@ test("a custom SKU lands in its product and market section with its name", () =>
     name: "  Cavernosil   Pakej 8 ",
     market: "sg",
   });
-  const record = s.skuAliases[0];
+  const [record] = s.skuAliases;
   assert.deepEqual(
     [record.name, record.market, record.origin, record.canonical],
-    ["Cavernosil Pakej 8", "SG", "custom", "CAVPAKEJ8"],
+    ["Cavernosil Pakej 8", "SG", "custom", "CAVPAKEJ8"]
   );
   assert.deepEqual(record.history[0].changes.market, ["", "SG"]);
   // Without a market or name, both are derived.
   s = run(s, "sku-alias-save", { sku: "lip10x", product: "lip", units: 10 });
-  s = run(s, "sku-alias-save", { sku: "ady-pakej9-sg", product: "ady", units: 9, canonical: "ADI-SG-PK9" });
+  s = run(s, "sku-alias-save", {
+    sku: "ady-pakej9-sg",
+    product: "ady",
+    units: 9,
+    canonical: "ADI-SG-PK9",
+  });
   s = run(s, "sku-alias-save", { sku: "glysg8", product: "gly", units: 8 });
   const by = (sku) => packageCatalog(s).find((e) => e.sku === sku);
-  assert.deepEqual([by("lip10x").market, by("lip10x").name], ["MY", "Lipidri · lip10x"]);
-  assert.deepEqual([by("ady-pakej9-sg").market, by("ady-pakej9-sg").name], ["SG", "Adypocide SG Pakej 9"]);
+  assert.deepEqual(
+    [by("lip10x").market, by("lip10x").name],
+    ["MY", "Lipidri · lip10x"]
+  );
+  assert.deepEqual(
+    [by("ady-pakej9-sg").market, by("ady-pakej9-sg").name],
+    ["SG", "Adypocide SG Pakej 9"]
+  );
   assert.equal(by("glysg8").market, "SG");
   const sections = catalogSections(packageCatalog(s));
   const cavSg = sections.find((x) => x.key === "cav:SG");
@@ -303,7 +435,11 @@ test("a custom SKU lands in its product and market section with its name", () =>
   assert.equal(cavSg.entries.at(-1).sku, "cavpakej8");
   assert.equal(cavSg.entries.at(-1).name, "Cavernosil Pakej 8");
   assert.equal(sections.find((x) => x.key === "cav:MY").entries.length, 4);
-  assert.ok(sections.find((x) => x.key === "ady:SG").entries.some((e) => e.sku === "ady-pakej9-sg"));
+  assert.ok(
+    sections
+      .find((x) => x.key === "ady:SG")
+      .entries.some((e) => e.sku === "ady-pakej9-sg")
+  );
   // One entry per SKU across built-ins and custom SKUs.
   const catalog = packageCatalog(s);
   assert.equal(catalog.length, packageDefaults.length + 4);
@@ -312,13 +448,28 @@ test("a custom SKU lands in its product and market section with its name", () =>
   assert.equal(parse(s, label("cavpakej8")).lines[0].units, 8);
   // Bad markets and long names are refused; product names are still not SKUs.
   const base = { sku: "cav-pk9", product: "cav", units: 9 };
-  assert.throws(() => run(s, "sku-alias-save", { ...base, market: "ID" }), /market/);
-  assert.throws(() => run(s, "sku-alias-save", { ...base, name: "x".repeat(81) }), /shorter display name/);
-  assert.throws(() => run(s, "sku-alias-save", { ...base, sku: "cavernosil" }), /product name/);
+  assert.throws(
+    () => run(s, "sku-alias-save", { ...base, market: "ID" }),
+    /market/u
+  );
+  assert.throws(
+    () => run(s, "sku-alias-save", { ...base, name: "x".repeat(81) }),
+    /shorter display name/u
+  );
+  assert.throws(
+    () => run(s, "sku-alias-save", { ...base, sku: "cavernosil" }),
+    /product name/u
+  );
   // A custom SKU cannot be renamed onto a built-in one.
   assert.throws(
-    () => run(s, "sku-alias-save", { ...base, id: record.id, sku: "cave02", reason: "x" }),
-    /built-in package SKU/,
+    () =>
+      run(s, "sku-alias-save", {
+        ...base,
+        id: record.id,
+        sku: "cave02",
+        reason: "x",
+      }),
+    /built-in package SKU/u
   );
 });
 
@@ -335,21 +486,29 @@ test("records saved before the catalogue get a name and market when read", () =>
   const e = packageCatalog(s.skuAliases).find((x) => x.sku === "8botolsg");
   assert.deepEqual(
     [e.name, e.market, e.origin, e.active],
-    ["Synovil SG Pakej 8", "SG", "custom", true],
+    ["Synovil SG Pakej 8", "SG", "custom", true]
   );
   assert.equal(marketFor("adiposg2"), "SG");
   assert.equal(marketFor("adipocyde2", "ADI-MY-PK2"), "MY");
-  assert.equal(defaultPackageName({ sku: "x9", product: "gly", units: 5, canonical: "GLY-MY-PK32" }), "Glycoxil Pakej 3 Free 2");
+  assert.equal(
+    defaultPackageName({
+      sku: "x9",
+      product: "gly",
+      units: 5,
+      canonical: "GLY-MY-PK32",
+    }),
+    "Glycoxil Pakej 3 Free 2"
+  );
 });
 
 test("built-in overrides count toward the record limit", () => {
   const s = createDraft();
   s.skuAliases = Array.from({ length: skuAliasLimit }, (_, i) => ({
-    id: "r" + i,
-    sku: "filler" + i,
+    id: `r${i}`,
+    sku: `filler${i}`,
     product: "cav",
     units: 1,
-    canonical: "F" + i,
+    canonical: `F${i}`,
     active: true,
     createdAt: "",
     updatedAt: "",
@@ -358,10 +517,16 @@ test("built-in overrides count toward the record limit", () => {
   }));
   assert.throws(
     () => run(s, "sku-alias-retire", { sku: "cave01", reason: "x" }),
-    new RegExp(String(skuAliasLimit)),
+    new RegExp(String(skuAliasLimit), "u")
   );
   assert.throws(
-    () => run(s, "sku-alias-save", { sku: "cave01", product: "cav", units: 2, reason: "x" }),
-    new RegExp(String(skuAliasLimit)),
+    () =>
+      run(s, "sku-alias-save", {
+        sku: "cave01",
+        product: "cav",
+        units: 2,
+        reason: "x",
+      }),
+    new RegExp(String(skuAliasLimit), "u")
   );
 });
