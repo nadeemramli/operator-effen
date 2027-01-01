@@ -1,8 +1,7 @@
 # "This site's records are full" (28 December 2026) and the record archive
 
-Status: built 2026-12-29. The application change is safe to deploy on its own; the two
-migrations are applied by the owner after it, in order. Until they are applied the
-application behaves exactly as before them, without the fixed ceilings.
+Status: application deployed 2026-12-29 (PR #48); both migrations applied to the hosted
+project on 2027-01-01. See "Applied on 2027-01-01" for the measured figures.
 
 ## What happened
 
@@ -27,8 +26,11 @@ answered with that one message:
    AWBs a day that is about 90 KB a day. A site at this limit is refused every save, on
    every screen.
 
-Which of the two the live site reached first could not be read from this repository's
-tooling (see "Check before and after"). The change removes both.
+The live site reached the first. Measured on 2027-01-01, before the migrations: 223 batches
+and 546 cartons, over the ceilings of 200 and 500, so every new batch and every new carton
+was refused. The second was close behind: the document was 2,921,235 bytes (81% of the
+limit), and 1,912,640 of them were the fingerprints of 284 sort counts. The change removes
+both.
 
 ## What changed
 
@@ -79,6 +81,42 @@ document first, then runs; it is archived again after 30 quiet days.
 
 If saves are still refused after step 1, the size limit was the cause: steps 3 to 5 free the
 space. Rollback files are in `supabase/rollback/` under the same names.
+
+## Applied on 2027-01-01
+
+Hosted project `operator-effen`, one site, application at PR #48.
+
+| Step | Revision | Document | Notes |
+|---|---|---|---|
+| Before | 2681 | 2,921,235 bytes | 223 batches, 546 cartons, 242 sachet receipts, 306 trips, 284 sort counts |
+| After `operator_sort_count_digest` | 2682 | 1,085,758 bytes | 284 fingerprints rewritten, each equal to the SHA-256 of the text it replaced; every other key identical to the copy taken before |
+| After `operator_archive` | 2682 | 1,085,758 bytes | table, functions, policy and grants in place; nothing moves until the first load |
+
+Between the deployment and the migrations the site saved 23 new batches and 5 sachet box
+counts, which the ceilings would have refused.
+
+The archive was rehearsed on the live document inside a transaction that was rolled back.
+The first run moves 379 records: 14 batches (10 with no stock left, 4 cancelled; all from
+October) with their 22 cartons, 175 driver trips and 190 sort counts, and leaves 817,872
+bytes. No archived carton holds stock, nothing left in the document points at an archived
+record, and restoring every row gives back every record of every list. The real run
+happens on the first load by a member of the site and is recorded under that member.
+
+Why only 14 of 223 batches: 155 had activity in the last 30 days, and 54 batches from
+October and November have had none for 30 days but still show stock on their racks
+(49,940 units over 128 cartons). Those stay in use until the stock is issued or recounted.
+
+Two things to know about the hosted project:
+
+- The hosted migration history records these two as `20270101070516` and `20270101070712`
+  (the time they were applied through the Supabase connector), not under the file names'
+  versions. `20261123090000` and `20261209090000` are in effect (the product-to-factory
+  function matches) but are not in the hosted history at all; they were run from the SQL
+  editor.
+- `operator_private.operator_workspaces_backup_20270101` is a copy of the site's row taken
+  before the first migration. No role but the owner can read it. Drop it once the archive
+  has run and the site looks right:
+  `drop table operator_private.operator_workspaces_backup_20270101;`
 
 ## Check before and after
 
