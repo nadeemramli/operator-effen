@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "ultracite": {
+      "commit": "edab29522feeb84cfa2e33c3ef2b63de17b77ab7",
+      "computedHash": "a7430dd467bbaf88554c74d456e8ff4e9c92b67377115b4125694a265679ce3b",
+      "skillPath": "skills/ultracite/SKILL.md",
+      "source": "haydenbleasel/ultracite",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
